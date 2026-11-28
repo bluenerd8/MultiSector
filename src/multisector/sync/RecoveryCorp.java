@@ -7,6 +7,7 @@ import com.fs.starfarer.api.campaign.BattleAPI;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.CargoStackAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.combat.ShipVariantAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
@@ -18,6 +19,7 @@ import com.fs.starfarer.api.impl.campaign.ids.Submarkets;
 import com.fs.starfarer.api.impl.campaign.intel.bar.PortsideBarData;
 import com.fs.starfarer.api.impl.campaign.intel.bar.PortsideBarEvent;
 import com.fs.starfarer.api.util.Misc;
+import multisector.net.Session;
 import org.apache.log4j.Logger;
 
 import java.util.ArrayList;
@@ -35,15 +37,16 @@ import java.util.Random;
  *     the company's hold. Each ship comes back with one more d-mod, of the
  *     kind a destroyed ship gets.</li>
  * <li>While the hold has anything, the company's agent is at every bar
- *     ({@link RecoveryCorpBarEvent}). Ask for their services, and from then
- *     on every market you dock at has a "Recovery Corp" tab
- *     ({@link RecoveryCorpSubmarket}) in its trade and fleet screens: the
- *     hold's cargo and ships, at their worth plus a 50% service fee, buy
- *     only.</li>
+ *     ({@link RecoveryCorpBarEvent}). Ask for their services, and that port's
+ *     market has a "Recovery Corp" tab ({@link RecoveryCorpSubmarket}) in its
+ *     trade and fleet screens: the hold's cargo and ships, at their worth
+ *     plus a 50% service fee, buy only. It's not for good: the offer ends
+ *     when you leave that planet or after {@link #SERVICE_DAYS} days,
+ *     whichever comes first, and then it's back to a bar for another.</li>
  * </ul>
  *
  * The hold is one cargo (with its ships as the cargo's mothballed ships), kept
- * in the save's persistent data with the "hired" flag: game types only, so
+ * in the save's persistent data with the service's market and start: game types only, so
  * nothing of ours is written into the save. The bar event and the tab are put
  * back each session and taken out before every save.
  */
@@ -53,7 +56,15 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
     static final String SUBMARKET = "multisector_recovery";
     static final float FEE = 0.5f;
     private static final String HOLD_KEY = "multisector_recovery_hold";
-    private static final String HIRED_KEY = "multisector_recovery_hired";
+    /** The always-on flag of the first version, dropped on load. */
+    private static final String OLD_HIRED_KEY = "multisector_recovery_hired";
+    /** The service in hand: the market it's at, and when it started (clock timestamp). */
+    private static final String HIRED_MARKET_KEY = "multisector_recovery_market";
+    private static final String HIRED_SINCE_KEY = "multisector_recovery_since";
+    /** How long the tab stays at that market. */
+    static final float SERVICE_DAYS = 3f;
+    /** Further than this from the market's planet or station (beyond its radius) is leaving it. */
+    private static final float LEAVE_DISTANCE = 1000f;
 
     /** Ships lost in the battle that just wiped out our fleet, for the respawn to hand over. */
     private static final List<FleetMemberAPI> justLost = new ArrayList<FleetMemberAPI>();
@@ -71,6 +82,7 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
         barEvent = null;
         tabAt = null;
         try {
+            Global.getSector().getPersistentData().remove(OLD_HIRED_KEY);
             for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) {
                 if (m.hasSubmarket(SUBMARKET)) m.removeSubmarket(SUBMARKET);
             }
@@ -111,13 +123,49 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
         return worth;
     }
 
-    static boolean hired() {
-        return Boolean.TRUE.equals(Global.getSector().getPersistentData().get(HIRED_KEY));
+    /** The market the service is at right now, or null. */
+    static MarketAPI hiredAt() {
+        Object id = Global.getSector().getPersistentData().get(HIRED_MARKET_KEY);
+        return id instanceof String ? Global.getSector().getEconomy().getMarket((String) id) : null;
     }
 
-    static void hire() {
-        Global.getSector().getPersistentData().put(HIRED_KEY, Boolean.TRUE);
-        log.info("[MultiSector] hired the Recovery Corp");
+    static boolean hiredHere(MarketAPI m) {
+        return m != null && m == hiredAt();
+    }
+
+    /** Days the service has left, or 0. */
+    static float daysLeft() {
+        Object since = Global.getSector().getPersistentData().get(HIRED_SINCE_KEY);
+        if (!(since instanceof Long) || hiredAt() == null) return 0f;
+        return Math.max(0f, SERVICE_DAYS - Global.getSector().getClock().getElapsedDaysSince((Long) since));
+    }
+
+    /**
+     * Hired at this market (from its bar): the tab is there at once, until we
+     * leave the planet or {@link #SERVICE_DAYS} pass, whichever comes first.
+     */
+    static void hire(MarketAPI m) {
+        Map<String, Object> data = Global.getSector().getPersistentData();
+        removeTab(); // hired somewhere else before: that one's over
+        data.put(HIRED_MARKET_KEY, m.getId());
+        data.put(HIRED_SINCE_KEY, Global.getSector().getClock().getTimestamp());
+        if (hasShops(m) && !m.hasSubmarket(SUBMARKET)) m.addSubmarket(SUBMARKET);
+        tabAt = m;
+        log.info("[MultiSector] hired the Recovery Corp at " + m.getName());
+    }
+
+    /** The service ends: no more tab until their agent is found at a bar again. */
+    private static void endService(String why) {
+        MarketAPI m = hiredAt();
+        Map<String, Object> data = Global.getSector().getPersistentData();
+        data.remove(HIRED_MARKET_KEY);
+        data.remove(HIRED_SINCE_KEY);
+        removeTab();
+        log.info("[MultiSector] Recovery Corp service ended: " + why);
+        if (!holdEmpty()) {
+            Session.get().notice("The Recovery Corp's offer" + (m == null ? "" : " at " + m.getName())
+                    + " has ended (" + why + "). Find their agent at a bar to deal with them again.");
+        }
     }
 
     /**
@@ -193,7 +241,7 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
     @Override
     public void reportPlayerOpenedMarket(MarketAPI market) {
         try {
-            if (market == null || !hired() || holdEmpty() || !hasShops(market)) return;
+            if (market == null || !hiredHere(market) || holdEmpty() || !hasShops(market)) return;
             if (!market.hasSubmarket(SUBMARKET)) market.addSubmarket(SUBMARKET);
             tabAt = market;
         } catch (RuntimeException e) {
@@ -230,6 +278,11 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
     // ---- every frame: the agent at the bars ----
 
     public void advance(float amount) {
+        try {
+            checkService();
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] Recovery Corp service check", e);
+        }
         if (barEvent != null) return;
         PortsideBarData bar = PortsideBarData.getInstance();
         if (bar == null) return;
@@ -238,6 +291,27 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
         }
         barEvent = new RecoveryCorpBarEvent();
         bar.addEvent(barEvent);
+    }
+
+    /** The service ends when we leave its planet, or after {@link #SERVICE_DAYS}. */
+    private static void checkService() {
+        Map<String, Object> data = Global.getSector().getPersistentData();
+        if (!data.containsKey(HIRED_MARKET_KEY)) return;
+        MarketAPI m = hiredAt();
+        SectorEntityToken at = m == null ? null : m.getPrimaryEntity();
+        if (at == null) {
+            endService("that port is gone");
+            return;
+        }
+        if (daysLeft() <= 0f) {
+            endService((int) SERVICE_DAYS + " days passed");
+            return;
+        }
+        CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+        if (me == null) return;
+        boolean away = me.getContainingLocation() != at.getContainingLocation()
+                || Misc.getDistance(me.getLocation(), at.getLocation()) > at.getRadius() + LEAVE_DISTANCE;
+        if (away) endService("you left " + at.getName());
     }
 
     public boolean isDone() {

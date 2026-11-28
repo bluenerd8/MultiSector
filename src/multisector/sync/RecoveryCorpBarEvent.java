@@ -73,9 +73,10 @@ public class RecoveryCorpBarEvent extends BaseBarEventWithPerson {
         switch ((OptionId) optionData) {
             case INIT:
                 describe();
-                if (RecoveryCorp.hired()) {
-                    text.addPara("\"You're already on our books. Check the market at any port you dock at, under "
-                            + "Recovery Corp. Pay up and it's yours again.\"");
+                if (RecoveryCorp.hiredHere(market)) {
+                    text.addPara("\"We're already set up here. Check this port's market, under Recovery Corp. "
+                            + "We're gone in %s, or as soon as you leave.\"", Misc.getHighlightColor(),
+                            days(RecoveryCorp.daysLeft()));
                     options.addOption("Leave", OptionId.LEAVE);
                 } else {
                     options.addOption("Ask for their services", OptionId.HIRE);
@@ -83,10 +84,12 @@ public class RecoveryCorpBarEvent extends BaseBarEventWithPerson {
                 }
                 break;
             case HIRE:
-                RecoveryCorp.hire();
-                text.addPara("\"Smart.\" " + Misc.ucFirst(getHeOrShe()) + " taps the datapad a few times. \"Done. Dock "
-                        + "at any port and check the market: we'll be there, under Recovery Corp. Cargo or hulls, "
-                        + "take what you want, when you can afford it. We don't buy, and we don't haggle.\"");
+                RecoveryCorp.hire(market);
+                text.addPara("\"Smart.\" " + Misc.ucFirst(getHeOrShe()) + " taps the datapad a few times. \"Done. "
+                        + "Check this port's market: we're there, under Recovery Corp. Cargo or hulls, take what you "
+                        + "want. We don't buy, and we don't haggle. And we don't wait around: %s, or the moment you "
+                        + "leave this planet, and we're gone.\"", Misc.getHighlightColor(),
+                        days(RecoveryCorp.SERVICE_DAYS));
                 options.addOption("Continue", OptionId.LEAVE);
                 break;
             case LEAVE:
@@ -94,6 +97,11 @@ public class RecoveryCorpBarEvent extends BaseBarEventWithPerson {
                 done = true;
                 break;
         }
+    }
+
+    private static String days(float d) {
+        int n = Math.max(1, (int) Math.ceil(d));
+        return n + (n == 1 ? " day" : " days");
     }
 
     private void describe() {
