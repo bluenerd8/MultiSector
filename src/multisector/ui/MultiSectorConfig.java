@@ -34,6 +34,8 @@ public final class MultiSectorConfig {
     private static boolean joinNpcBattles = true;
     private static boolean shareRaids = true;
     private static boolean shareSystemBounties = true;
+    private static boolean sharePersonBounties = true;
+    private static boolean keepWorldProgress = true;
     private static boolean nexerelinFromHost = true;
     private static boolean protectOfflineColonies = true;
     private static boolean shareFactionRelations = true;
@@ -84,6 +86,8 @@ public final class MultiSectorConfig {
             joinNpcBattles = json.optBoolean("joinNpcBattles", true);
             shareRaids = json.optBoolean("shareRaids", true);
             shareSystemBounties = json.optBoolean("shareSystemBounties", true);
+            sharePersonBounties = json.optBoolean("sharePersonBounties", true);
+            keepWorldProgress = json.optBoolean("keepWorldProgress", true);
             nexerelinFromHost = json.optBoolean("nexerelinFromHost", true);
             protectOfflineColonies = json.optBoolean("protectOfflineColonies", true);
             shareFactionRelations = json.optBoolean("shareFactionRelations", true);
@@ -167,6 +171,10 @@ public final class MultiSectorConfig {
     public static boolean isShareRaids() { return shareRaids; }
     /** Faction bounties on star systems are the host's, on every player's world. */
     public static boolean isShareSystemBounties() { return shareSystemBounties; }
+    /** Person bounties are posted by the host's world only, and each friend's game shows the host's. */
+    public static boolean isSharePersonBounties() { return sharePersonBounties; }
+    /** A friend's contacts and learned blueprints in this world are kept in the host's save (WorldBound). */
+    public static boolean isKeepWorldProgress() { return keepWorldProgress; }
     /** Relations between NPC factions (wars, peace, Nexerelin diplomacy) follow the host's world. */
     public static boolean isShareFactionRelations() { return shareFactionRelations; }
     /** Friend: Nexerelin's world decisions (invasions, diplomacy, expeditions...) are the host's while connected. */

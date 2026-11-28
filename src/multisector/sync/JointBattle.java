@@ -358,12 +358,16 @@ public final class JointBattle implements EveryFrameScript {
         }
         Joiner already = joiners.get(m.from);
         if (already != null) {
-            // Asked again (a lost answer, or they left and came back): they get an answer either way.
+            // Asked again: a lost answer, a view that never opened, a join that timed out on their side, or they
+            // left and came back. They get the whole battle again (start and every ship), or their view never
+            // opens and nothing happens. Ships of theirs already in stay in; ships that went in once never go twice.
             if (already.retreat) {
-                s.sendBattleMessage(m.from, msg("failed").put("why", "left").toString());
-            } else {
-                s.sendBattleMessage(m.from, msg("joined").toString());
+                already.retreat = false;
+                JointCombat.Leader.message(m.fromName + " is coming back into the battle");
             }
+            s.sendBattleMessage(m.from, msg("joined").toString());
+            lead.welcome(already);
+            log.info("[MultiSector] " + m.fromName + " asked to join again: sent them the battle again");
             return;
         }
         if (!lead.isReady()) {
@@ -593,6 +597,8 @@ public final class JointBattle implements EveryFrameScript {
     private static Phase phase = Phase.NONE;
     /** A join request with no word back for this long goes back to the join screen. */
     private static final long JOIN_ANSWER_NANOS = 15_000_000_000L;
+    /** Let in, but no battle view started after this long: ask the leader again. */
+    private static final long VIEW_ASK_NANOS = 8_000_000_000L;
     /** We left a battle our ships may be in: its result is still ours, from that leader, when it comes. */
     private static int resultFrom = -1;
     private static long resultSince;
@@ -601,6 +607,8 @@ public final class JointBattle implements EveryFrameScript {
     private static int joinBattle;
     private static String enemy = "";
     private static long lastHeard;
+    /** The leader's battle start reached us since we last asked to join. */
+    private static boolean cstartSeen;
     private static JoinDialog open;
     /** The ship we'll pilot (our member id), or null for none. */
     private static String pilotId;
@@ -679,6 +687,12 @@ public final class JointBattle implements EveryFrameScript {
             for (int i = 0; with != null && i < with.length(); i++) f.with.add(with.optInt(i));
             f.heard = System.nanoTime();
             if (m.from == leader && (phase == Phase.ASKED || phase == Phase.JOINING)) joinBattle = b;
+            // The leader's battle goes on: while we wait to be let in, or while they count us in it, that's word
+            // from it. Without this, waiting for them to deploy timed out and "kicked" us.
+            if (m.from == leader && f.live && (b == joinBattle || joinBattle == 0)
+                    && (phase == Phase.JOINING || (phase == Phase.IN && f.with.contains(s.getMyId())))) {
+                lastHeard = f.heard;
+            }
             return;
         }
         if ("fightover".equals(k)) {
@@ -719,6 +733,8 @@ public final class JointBattle implements EveryFrameScript {
             phase = Phase.IN;
             showStatus(j.optJSONArray("ships"));
         } else if ("cstart".equals(k) && phase == Phase.IN) {
+            cstartSeen = true;
+            if (JointCombat.isViewing()) return; // the start again (we asked twice): the view we have is it
             JointCombat.pending.clear();
             openView((float) j.optDouble("w", 20000), (float) j.optDouble("h", 20000));
         } else if ("cship".equals(k) || "cgone".equals(k)) {
@@ -798,8 +814,16 @@ public final class JointBattle implements EveryFrameScript {
             // No word from the leader for a while (their battle ended without a result reaching us, or we were
             // pulled away). Without this, clicking them only ever offered a hail.
             log.info("[MultiSector] no word from " + leaderName + "'s battle for a while: leaving it");
-            phase = open != null ? Phase.DONE : Phase.NONE;
-            say2(leaderName + "'s battle went quiet: you're out of it. Your fleet is as it was.");
+            // Tell them, so they don't keep us as a joiner who never answers; any of our ships in it pull out,
+            // and what happened to them still comes back if the battle reports.
+            s.sendBattleMessage(leader, msg("retreat", joinBattle).toString());
+            resultFrom = leader;
+            resultSince = System.nanoTime();
+            Fight f = fightOf(leader);
+            // Still fighting: back to the join screen, to join again from here.
+            phase = open == null ? Phase.NONE : f != null && f.live ? Phase.ASKED : Phase.DONE;
+            say2(leaderName + "'s battle went quiet: you're out of it. You can join again if it's still going;"
+                    + " anything that happened to your ships comes back when it ends.");
             refresh();
         }
         if (open == null) {
@@ -971,6 +995,9 @@ public final class JointBattle implements EveryFrameScript {
         private long joinSentAt;
         /** What we last showed about the leader's battle: 0 over/unknown, 1 not fighting yet, 2 fighting. */
         private int shownState = -1;
+        /** Our last join request, to ask again with if the battle view never comes. */
+        private String joinText;
+        private int viewAsks;
 
         public void init(InteractionDialogAPI dialog) {
             this.dialog = dialog;
@@ -1047,12 +1074,18 @@ public final class JointBattle implements EveryFrameScript {
             if ("join".equals(id) && phase == Phase.ASKED) {
                 CampaignFleetAPI me = Global.getSector().getPlayerFleet();
                 try {
-                    s.sendBattleMessage(leader, msg("join", joinBattle)
+                    joinText = msg("join", joinBattle)
                             .put("fleet", FleetLocks.exactCopy(me).toString())
                             .put("pilot", MultiSectorConfig.isJointBattleView() && pilotId != null ? pilotId : "")
-                            .toString());
+                            .toString();
+                    s.sendBattleMessage(leader, joinText);
                     phase = Phase.JOINING;
                     joinSentAt = System.nanoTime();
+                    cstartSeen = false;
+                    viewAsks = 0;
+                    quietOffered = false;
+                    // Back into a battle we left: its result is handled as this join's, which also ends the dialog.
+                    if (resultFrom == leader) resultFrom = -1;
                     dialog.getTextPanel().addPara("Your fleet moves in to support " + leaderName + "...");
                 } catch (Exception e) {
                     dialog.getTextPanel().addPara("Couldn't send your fleet's details.");
@@ -1129,6 +1162,8 @@ public final class JointBattle implements EveryFrameScript {
                     && System.nanoTime() - lastHeard > JOIN_ANSWER_NANOS) {
                 joinSentAt = 0;
                 phase = Phase.ASKED;
+                // Out of their queue too, or they'd let us in later while we're no longer waiting for it.
+                Session.get().sendBattleMessage(leader, msg("retreat", joinBattle).toString());
                 log.info("[MultiSector] no answer to our join from " + leaderName + "; back to the join screen");
                 dialog.getTextPanel().addPara("No answer from " + leaderName + "'s battle. You can try joining again, or leave.");
                 shownState = fightState();
@@ -1140,6 +1175,22 @@ public final class JointBattle implements EveryFrameScript {
                     dialog.getTextPanel().addPara(describe(st, shownState));
                     shownState = st;
                     menu();
+                }
+            }
+            // Let in, but the battle's start never reached us (or came while we weren't ready for it): no view, and
+            // nothing ever happens. Ask again; the leader sends the battle again.
+            long now = System.nanoTime();
+            if (phase == Phase.IN && MultiSectorConfig.isJointBattleView() && !cstartSeen && !JointCombat.isViewing()
+                    && joinText != null && now - joinSentAt > VIEW_ASK_NANOS) {
+                joinSentAt = now;
+                if (viewAsks < 3) {
+                    viewAsks++;
+                    Session.get().sendBattleMessage(leader, joinText);
+                    log.info("[MultiSector] no view of " + leaderName + "'s battle yet: asking again (" + viewAsks + ")");
+                } else if (viewAsks == 3) {
+                    viewAsks++;
+                    dialog.getTextPanel().addPara("The view of " + leaderName + "'s battle hasn't come. Leave the battle"
+                            + " and join again, or wait here for it to end.");
                 }
             }
             if (!quietOffered && (phase == Phase.JOINING || phase == Phase.IN)

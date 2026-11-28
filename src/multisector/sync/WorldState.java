@@ -55,6 +55,10 @@ import java.util.Set;
  *     faction bounties on star systems are the host's. Each player is paid by
  *     their own game for their own kills. Mission bounties, which are scaled
  *     to each player's fleet, stay each player's own.</li>
+ * <li><b>Person bounties</b> ({@code sharePersonBounties}, host only):
+ *     posted by the host's world, shown on every game with the same captain
+ *     and fleet ({@link HostBounties}); the first to win is paid
+ *     ({@link BountyClaims}).</li>
  * </ul>
  *
  * Transient: added on each load.
@@ -96,6 +100,8 @@ public final class WorldState implements EveryFrameScript {
         bountiesSent = "";
         loggedRelations = false;
         BountyClaims.forget();
+        HostBounties.forget();
+        WorldBound.forget();
     }
 
     public boolean isDone() {
@@ -123,6 +129,7 @@ public final class WorldState implements EveryFrameScript {
                 for (JSONObject j : again) apply(j);
             }
             sendActs(s, now);
+            HostBounties.frame(s, now);
             if (now - nextScan > 0) {
                 nextScan = now + SCAN_NANOS;
                 if (MultiSectorConfig.isShareSurveys()) scanPlaces(s);
@@ -161,6 +168,8 @@ public final class WorldState implements EveryFrameScript {
                 if (MultiSectorConfig.isShareSystemBounties()) applyBounties(j);
             } else if ("claimed".equals(w)) {
                 BountyClaims.apply(j);
+            } else if (HostBounties.handles(w)) {
+                HostBounties.apply(j);
             }
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't apply a world change (" + w + "): " + e);

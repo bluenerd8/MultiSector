@@ -79,6 +79,7 @@ public final class FleetLocks {
                                 j.optInt("holderId", -1), j.optString("fleet", ""));
                         JSONArray battle = j.optJSONArray("battle");
                         if (battle != null) r.battleJson = battle.toString();
+                        r.missionOf = j.optString("mission", "");
                         replies.put(h, r);
                     }
                 } else if ("caught".equals(k)) {
@@ -170,6 +171,13 @@ public final class FleetLocks {
             CampaignFleetAPI f = byHandle.get(handle);
             if (f == null || f.getContainingLocation() == null) {
                 reply(s, m.from, handle, false, "", -1, null); // gone, or we're not the owner any more
+            } else if (MissionTargets.isOwnTarget(f)) {
+                // One of our missions: only our game can complete it. They may join our battle with it.
+                CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+                boolean fighting = me != null && f.getBattle() != null && f.getBattle() == me.getBattle();
+                JSONObject j2 = msg("reply", handle).put("ok", false).put("holder", myName)
+                        .put("holderId", fighting ? s.getMyId() : -1).put("mission", myName);
+                s.sendLockMessage(m.from, j2.toString());
             } else if (cur != null && cur.playerId != m.from) {
                 reply(s, m.from, handle, false, cur.name, cur.playerId, null);
             } else if (f == NpcSync.dialogTarget()) {
@@ -334,7 +342,10 @@ public final class FleetLocks {
                 s.put("id", m.getId());
                 s.put("flagship", m == flag);
                 PersonAPI c = m.getCaptain();
-                if (c != null && !c.isDefault()) s.put("captain", ShipJson.person(c, c.getStats()));
+                if (c != null && !c.isDefault()) {
+                    s.put("captain", ShipJson.person(c, c.getStats()));
+                    s.put("captainId", c.getId()); // a copy that has this person keeps them (bounty targets)
+                }
                 ships.put(s);
             }
             root.put("ships", ships);
@@ -383,6 +394,8 @@ public final class FleetLocks {
         final String fleetJson;
         /** Granted as a whole battle between NPC fleets: every fleet in it ([{h, side, fleet}]), or "". */
         String battleJson = "";
+        /** Refused because it's this player's mission target ("" otherwise). */
+        String missionOf = "";
 
         Reply(int owner, boolean granted, String holder, int holderId, String fleetJson) {
             this.owner = owner;
@@ -501,35 +514,59 @@ public final class FleetLocks {
 
     /** Rebuilds our copy of one of the owner's fleets as their exact copy. Null if it couldn't be made. */
     private static Active rebuild(int owner, int handle, CampaignFleetAPI fleet, String json) {
-        List<String> skipped = new ArrayList<String>();
         Active a = new Active(owner, handle, fleet);
-        List<FleetMemberAPI> built = new ArrayList<FleetMemberAPI>();
-        FleetMemberAPI flagship = null;
         try {
-            JSONArray ships = new JSONObject(json).getJSONArray("ships");
-            for (int i = 0; i < ships.length(); i++) {
-                JSONObject s = ships.getJSONObject(i);
-                FleetMemberAPI m = ShipJson.buildShip(s, skipped);
-                if (m == null) continue;
-                m.getRepairTracker().setCR((float) s.optDouble("cr", m.getRepairTracker().getMaxCR()));
-                m.getStatus().setHullFraction((float) s.optDouble("hullFraction", 1));
-                JSONObject captain = s.optJSONObject("captain");
-                if (captain != null) {
-                    PersonAPI p = Global.getFactory().createPerson();
-                    p.setFaction(fleet.getFaction().getId());
-                    ShipJson.applyPerson(p, p.getStats(), captain, null);
-                    m.setCaptain(p);
-                }
-                a.toOwner.put(m.getId(), s.optString("id"));
-                built.add(m);
-                if (s.optBoolean("flagship")) flagship = m;
-            }
+            if (fillExact(fleet, new JSONObject(json).getJSONArray("ships"), a.toOwner) == null) return null;
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't rebuild the owner's fleet", e);
             return null;
         }
-        if (built.isEmpty()) return null;
+        return a;
+    }
+
+    /**
+     * Replaces the fleet's ships with an exact copy ({@link #exactCopy}'s
+     * "ships"). A captain this fleet already has (same person id) stays the
+     * same person: a bounty or mission follows its target by that object, and
+     * a fresh copy of them would end it. Returns the flagship, or null if no
+     * ship could be made (the fleet is then left as it was).
+     *
+     * @param toOwner filled with our member id -> the copy's member id; may be null
+     */
+    static FleetMemberAPI fillExact(CampaignFleetAPI fleet, JSONArray ships, Map<String, String> toOwner)
+            throws Exception {
         FleetDataAPI data = fleet.getFleetData();
+        Map<String, PersonAPI> have = new HashMap<String, PersonAPI>();
+        PersonAPI commander = fleet.getCommander();
+        if (commander != null && !commander.isDefault()) have.put(commander.getId(), commander);
+        for (FleetMemberAPI m : data.getMembersListCopy()) {
+            PersonAPI c = m.getCaptain();
+            if (c != null && !c.isDefault()) have.put(c.getId(), c);
+        }
+        List<String> skipped = new ArrayList<String>();
+        List<FleetMemberAPI> built = new ArrayList<FleetMemberAPI>();
+        FleetMemberAPI flagship = null;
+        for (int i = 0; i < ships.length(); i++) {
+            JSONObject s = ships.getJSONObject(i);
+            FleetMemberAPI m = ShipJson.buildShip(s, skipped);
+            if (m == null) continue;
+            m.getRepairTracker().setCR((float) s.optDouble("cr", m.getRepairTracker().getMaxCR()));
+            m.getStatus().setHullFraction((float) s.optDouble("hullFraction", 1));
+            JSONObject captain = s.optJSONObject("captain");
+            PersonAPI known = have.get(s.optString("captainId", ""));
+            if (known != null) {
+                m.setCaptain(known);
+            } else if (captain != null) {
+                PersonAPI p = Global.getFactory().createPerson();
+                p.setFaction(fleet.getFaction().getId());
+                ShipJson.applyPerson(p, p.getStats(), captain, null);
+                m.setCaptain(p);
+            }
+            if (toOwner != null) toOwner.put(m.getId(), s.optString("id"));
+            built.add(m);
+            if (s.optBoolean("flagship")) flagship = m;
+        }
+        if (built.isEmpty()) return null;
         for (FleetMemberAPI old : data.getMembersListCopy()) data.removeFleetMember(old);
         for (FleetMemberAPI m : built) data.addFleetMember(m);
         if (flagship == null) flagship = built.get(0);
@@ -538,7 +575,7 @@ public final class FleetLocks {
         data.setSyncNeeded();
         fleet.forceSync();
         if (!skipped.isEmpty()) log.info("[MultiSector] fleet copy is missing " + skipped + " (mods?)");
-        return a;
+        return flagship;
     }
 
     /** Every frame on a follower: when the dialog with the locked fleet ends, report what happened. */

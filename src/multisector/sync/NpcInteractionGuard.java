@@ -71,6 +71,16 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             return pick(join != null ? join : new PlayerChoice(id));
         }
         if (!s.isActive()) return null;
+        String missionOf = MissionTargets.missionOf(fleet);
+        if (missionOf != null) {
+            // Another player's mission target, sent by their game: theirs to deal with; join them if they're fighting it.
+            int player = MissionTargets.playerOf(fleet);
+            if (MissionTargets.inBattle(fleet) && player >= 0 && s.isPlayerHere(player)) {
+                return pick(new Busy(player, missionOf, fleet.getName()));
+            }
+            return pick(new Note("This is " + missionOf + "'s mission target. Only " + missionOf
+                    + " can deal with it; if they fight it, you can join their battle."));
+        }
         if (mem.contains(FleetLocks.CLAIMED_BY)) {
             // Our fleet, and another player is fighting or talking to it: offer to join them.
             int holder = FleetLocks.holderIdOf(fleet);
@@ -304,7 +314,10 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             }
             answered = true;
             if (!r.granted) {
-                dialog.getTextPanel().addPara(r.holder.isEmpty()
+                dialog.getTextPanel().addPara(!r.missionOf.isEmpty()
+                        ? "This is " + r.missionOf + "'s mission target. Only " + r.missionOf + " can deal with it"
+                                + (r.holderId >= 0 ? ", and they're fighting it now." : "; if they fight it, you can join their battle.")
+                        : r.holder.isEmpty()
                         ? "That fleet is gone from the shared world."
                         : r.holder + " is already dealing with this fleet.");
                 if (r.holderId >= 0 && r.holderId != Session.get().getMyId()) {

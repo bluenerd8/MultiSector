@@ -142,6 +142,11 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         letGo = true;
     }
 
+    /** A world we joined this load and haven't let go of, connected right now or not. */
+    static boolean joinedWorld() {
+        return joinedHere && !letGo;
+    }
+
     /** Holding this world paused until we're back with the host (for the Multiplayer window). */
     public static boolean isWaiting() {
         Session s = Session.get();

@@ -114,6 +114,7 @@ public final class Social implements EveryFrameScript {
         }
         Marks.send(s); // our colour and shape, to everyone
         pump(s, null);
+        WorldBound.frame(s); // a friend's contacts and blueprints, kept in the host's save
         synchronized (pings) {
             long now = System.nanoTime();
             for (Iterator<Ping> it = pings.iterator(); it.hasNext(); ) if (now - it.next().until > 0) it.remove();
@@ -145,6 +146,10 @@ public final class Social implements EveryFrameScript {
                     s.sendSocialTo(m.from, new JSONObject().put("k", "mods").put("m", ourMods()).toString());
                 } else if ("mods".equals(k)) {
                     compareMods(j.optJSONObject("m"));
+                } else if ("mt".equals(k)) {
+                    if (engine == null) MissionTargets.received(m.from, m.fromName, j); // their mission targets here
+                } else if ("wb".equals(k) || "wback".equals(k)) {
+                    if (engine == null) WorldBound.received(s, m, k, j); // world-bound progress, kept by the host
                 }
             } catch (Exception e) {
                 log.warn("[MultiSector] bad message from " + m.fromName + ": " + e);

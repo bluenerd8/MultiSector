@@ -73,6 +73,8 @@ public class NpcSync implements EveryFrameScript {
     /** A follower's own fleet hidden because the owner's world doesn't have it. */
     public static final String HIDDEN_FLAG = "$multisector_hidden";
     private static final String MOD_ID = "multisector_hidden";
+    /** Makes a followed fleet as easy to spot as it is on the owner's game. */
+    private static final String SEEN_ID = "multisector_owner_seen";
 
     /** Hyperspace: an owner publishes its fleets this close to it (2000 units is a light-year). */
     static final float PUB_RADIUS = 8000f;
@@ -122,6 +124,15 @@ public class NpcSync implements EveryFrameScript {
         /** Our copy's own tooltip text, put back when we stop steering it. */
         String oldText;
         boolean textSaved;
+        /** Our copy's own transponder, put back when we stop steering it. */
+        Boolean oldTransponder;
+        /** The owner's details last read for how easy the fleet is to spot (0: not yet). */
+        int seenHash;
+        /** Whether the owner sent that yet (an older owner doesn't). */
+        boolean seenKnown;
+        boolean transponder;
+        /** The owner's detected-range modifier: range = base * slope + intercept. */
+        float seenSlope, seenIntercept;
 
         Driven(CampaignFleetAPI fleet, boolean mirror) {
             this.fleet = fleet;
@@ -163,6 +174,7 @@ public class NpcSync implements EveryFrameScript {
 
     public void advance(float amount) {
         Session s = Session.get();
+        MissionTargets.atLoad(); // once per load, before any mission of ours can make a fleet important
         try {
             // Markets are shared everywhere, whatever the fleet settings.
             if (s.getState() == Session.State.HOSTING) MarketSync.hostFrame(s);
@@ -178,6 +190,7 @@ public class NpcSync implements EveryFrameScript {
                 stopPublishing(s, on);
                 stopWorldMoving();
                 FleetLocks.releaseHolds();
+                MissionTargets.stop(s);
                 return;
             }
             int me = s.getMyId();
@@ -194,6 +207,7 @@ public class NpcSync implements EveryFrameScript {
                 FleetLocks.releaseHolds();
                 follow(s, owner);
             }
+            MissionTargets.frame(s); // our own mission targets where someone else's world is shown, and theirs
         } catch (RuntimeException e) {
             log.warn("[MultiSector] NPC fleet sync failed this frame", e);
         }
@@ -204,6 +218,7 @@ public class NpcSync implements EveryFrameScript {
         NpcSync s = current;
         if (s == null) return;
         s.releaseAll();
+        MissionTargets.releaseForSave(); // other players' mission targets are shown, never saved
         PlayerAggro.stopAll(); // no fleet saved mid-chase with its AI off
         s.stopWorldMoving(); // our own fleet must not be saved as "ignored by other fleets"
         FleetLocks.beforeSave();
@@ -239,6 +254,7 @@ public class NpcSync implements EveryFrameScript {
         PlayerAggro.forget();
         FleetLocks.forget();
         MarketSync.forget();
+        MissionTargets.forget();
     }
 
     // ================================================================ owner
@@ -358,6 +374,13 @@ public class NpcSync implements EveryFrameScript {
                         .put("g", c.getName().getGender() == null ? "ANY" : c.getName().getGender().name())
                         .put("p", c.getPortraitSprite()).put("r", c.getRankId()).put("po", c.getPostId()));
             }
+            // How easy it is to spot. The fleet's AI sets these (transponder, going dark, burns), and a
+            // follower's copy has no AI running: without them it shows as a faint, short-range blip.
+            // Rounded (5%, 50 units) so small drifts don't resend.
+            com.fs.starfarer.api.combat.StatBonus det = f.getDetectedRangeMod();
+            x.put("t", f.isTransponderOn() ? 1 : 0);
+            x.put("da", Math.round(det.getBonusMult() * 20f));
+            x.put("db", Math.round(det.getFlatBonus() * det.getMult() / 50f));
             extra = x.toString();
         } catch (Exception e) {
             // the ships alone still work
@@ -428,6 +451,7 @@ public class NpcSync implements EveryFrameScript {
         String holder = FleetLocks.holderOf(f);
         if (holder != null) return FleetLocks.statusFor(holder);
         if (f == dialogTarget()) return FleetLocks.statusFor(myName);
+        if (MissionTargets.isOwnTarget(f)) return myName + "'s mission target"; // only our game can deal with it
         try {
             if (f.getAI() == null) return "";
             String o = f.getAI().getActionTextOverride();
@@ -634,7 +658,12 @@ public class NpcSync implements EveryFrameScript {
                 applyExtra(d.fleet, info);
                 d.extraHash = info.extra.hashCode();
             }
+            if (d.seenHash != info.extra.hashCode()) {
+                readSeen(d, info);
+                d.seenHash = info.extra.hashCode();
+            }
             follow(d.fleet, st, speed, now, frameDt);
+            matchSeen(d);
             showStatus(d, info);
             ours.add(d.fleet);
         }
@@ -649,6 +678,15 @@ public class NpcSync implements EveryFrameScript {
         for (CampaignFleetAPI f : new ArrayList<CampaignFleetAPI>(here.getFleets())) {
             if (ours.contains(f) || !isNpc(f) || f.getMemoryWithoutUpdate().getBoolean(DRIVEN_FLAG)) continue;
             Hidden h = hidden.get(f);
+            // A target of one of our missions (bar, contact, story) is spawned by our game alone: hiding it
+            // because the owner's world doesn't have it would leave the mission with nothing to find.
+            if (f.getMemoryWithoutUpdate().getBoolean(MemFlags.ENTITY_MISSION_IMPORTANT)) {
+                if (h != null) {
+                    unhide(f, h);
+                    hidden.remove(f);
+                }
+                continue;
+            }
             if (h != null) {
                 park(f, h); // the game may move it; keep it out of sight
                 continue;
@@ -708,6 +746,7 @@ public class NpcSync implements EveryFrameScript {
             if (h != null) unhide(local, h);
             Driven d = new Driven(local, false);
             d.oldAi = local.isDoNotAdvanceAI();
+            d.oldTransponder = local.isTransponderOn();
             d.oldOrbit = local.getOrbit();
             local.setOrbit(null);
             local.setDoNotAdvanceAI(true);
@@ -748,6 +787,44 @@ public class NpcSync implements EveryFrameScript {
                 // a faction this game doesn't have: keep ours
             }
         }
+    }
+
+    /** Reads how easy the owner's fleet is to spot, from its details. */
+    private static void readSeen(Driven d, NpcInfo info) {
+        if (info.extra.isEmpty()) return;
+        try {
+            org.json.JSONObject x = new org.json.JSONObject(info.extra);
+            if (!x.has("t") || !x.has("da") || !x.has("db")) return;
+            d.transponder = x.optInt("t", 0) == 1;
+            d.seenSlope = x.optInt("da", 20) / 20f;
+            d.seenIntercept = x.optInt("db", 0) * 50f;
+            d.seenKnown = true;
+        } catch (Exception e) {
+            // keep what we have
+        }
+    }
+
+    /**
+     * Makes our copy exactly as easy to spot as the owner's fleet: same
+     * transponder, and one modifier on top of whatever our copy has (terrain,
+     * its own leftover abilities) that brings the total to the owner's. Redone
+     * every frame, as our copy's own modifiers change while it moves.
+     */
+    private static void matchSeen(Driven d) {
+        if (!d.seenKnown) return;
+        CampaignFleetAPI f = d.fleet;
+        if (f.isTransponderOn() != d.transponder) f.setTransponderOn(d.transponder);
+        com.fs.starfarer.api.combat.StatBonus b = f.getDetectedRangeMod();
+        b.unmodify(SEEN_ID);
+        b.unmodify(MOD_ID); // never hidden while it shows the owner's fleet
+        // Ours alone: range = base * slope + intercept, with slope = bonusMult and intercept = flat * mult.
+        float slope = b.getBonusMult();
+        if (slope <= 0.0001f) return;
+        float m = d.seenSlope / slope;
+        float flatScale = b.getMult() * m; // what a flat of ours is multiplied by
+        float c = flatScale > 0.0001f ? d.seenIntercept / flatScale - b.getFlatBonus() : 0f;
+        b.modifyMult(SEEN_ID, m, "MultiSector: as on the owner's game");
+        if (Math.abs(c) > 0.5f) b.modifyFlat(SEEN_ID, c, "MultiSector: as on the owner's game");
     }
 
     /** Our copy's tooltip says what the owner's fleet is doing, not what our copy was doing. */
@@ -878,6 +955,8 @@ public class NpcSync implements EveryFrameScript {
             return;
         }
         f.setDoNotAdvanceAI(d.oldAi);
+        f.getDetectedRangeMod().unmodify(SEEN_ID);
+        if (d.oldTransponder != null && f.isTransponderOn() != d.oldTransponder) f.setTransponderOn(d.oldTransponder);
         if (d.oldOrbit != null && f.getOrbit() == null) f.setOrbit(d.oldOrbit);
         if (d.textSaved && f.getAI() != null) f.getAI().setActionTextOverride(d.oldText);
         f.getMemoryWithoutUpdate().unset(DRIVEN_FLAG);

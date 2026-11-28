@@ -63,6 +63,7 @@ public final class MarketSync {
     static boolean syncable(SubmarketAPI sm) {
         if (sm == null || sm.getPlugin() == null) return false;
         if (Submarkets.SUBMARKET_STORAGE.equals(sm.getSpecId())) return false;
+        if (RecoveryCorp.SUBMARKET.equals(sm.getSpecId())) return false; // our own hold, not the market's
         return !sm.getPlugin().isFreeTransfer();
     }
 

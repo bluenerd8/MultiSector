@@ -83,6 +83,13 @@
 	# world, so everyone sees the same ones. Mission bounties scaled to your own fleet
 	# stay your own.
 	"shareSystemBounties":true,
+	# Person bounties (a named captain and their fleet) are posted by the host's world only:
+	# a friend's game stops posting its own and shows the host's as soon as they're posted,
+	# with the same captain and fleet, so anyone can hunt them. The first to win is paid.
+	"sharePersonBounties":true,
+	# A friend's contacts and learned blueprints in this world are kept in the host's save,
+	# so a fresh copy of the host's world brings them back. Contacts are yours alone there.
+	"keepWorldProgress":true,
 	# Relations between NPC factions (wars and peace, including Nexerelin's diplomacy)
 	# follow the host's world. Your own reputation with each faction stays yours.
 	"shareFactionRelations":true,

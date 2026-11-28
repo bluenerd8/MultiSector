@@ -1,0 +1,3 @@
+id,name,faction,desc,script,icon,order
+multisector_recovery,"Recovery
+Corp",independent,"A shady salvage outfit that pulled what was left of your fleet out of the wreck. Your own cargo and ships, sold back at their worth plus a 50% service fee. They don't buy.",multisector.sync.RecoveryCorpSubmarket,graphics/factions/black_market2.png,998

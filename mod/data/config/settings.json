@@ -2,5 +2,10 @@
 	"plugins":{
 		# MultiSector: lets other players join your battles once the fighting starts
 		"multisector_JointCombat":"multisector.sync.JointCombatHook"
-	}
+	},
+
+	# MultiSector: no retirement. In a shared world one player's captain retiring would end
+	# their game while everyone else plays on. 0 turns off Extended mode's forced retirement
+	# (the game checks this every frame, so it applies to existing saves too).
+	"ext_retirementMinCycles":0
 }

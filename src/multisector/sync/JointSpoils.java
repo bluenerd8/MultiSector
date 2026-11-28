@@ -582,7 +582,7 @@ final class JointSpoils {
             for (FleetMemberAPI m : list) {
                 try {
                     if (m.isFighterWing() || enemyLost.containsKey(m.getId())) continue;
-                    if (Misc.isUnboardable(m)) {
+                    if (Misc.isUnboardable(m) && !skillRecoverable(m)) {
                         unboardable++;
                         continue;
                     }
@@ -608,6 +608,20 @@ final class JointSpoils {
                 + " more wrecks on the field; " + n + " new, " + enemyLost.size() + " in all"
                 + (unboardable > 0 ? ", unboardable " + unboardable : "") + (noRecovery > 0 ? ", no recovery " + noRecovery : "")
                 + (errors > 0 ? ", errors " + errors + " (" + firstError + ")" : ""));
+    }
+
+    /**
+     * Unboardable only for want of a skill: Domain-era drones (and Remnant
+     * ships) are tagged {@code auto_rec}, which the Automated Ships skill adds
+     * to the game's allowed recovery tags. Whether we have it says nothing
+     * about the players who fought with us, so they go in the wreckage, and
+     * each joiner's game checks its own skills when they open it.
+     */
+    private static boolean skillRecoverable(FleetMemberAPI m) {
+        com.fs.starfarer.api.combat.ShipHullSpecAPI h = m.getHullSpec();
+        if (h == null || (m.getVariant() != null && m.getVariant().hasTag(Tags.VARIANT_UNBOARDABLE))) return false;
+        if (h.hasTag(Tags.AUTOMATED_RECOVERABLE)) return true;
+        return h.isDefaultDHull() && h.getDParentHull() != null && h.getDParentHull().hasTag(Tags.AUTOMATED_RECOVERABLE);
     }
 
     /**

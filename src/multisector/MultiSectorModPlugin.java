@@ -99,6 +99,11 @@ public class MultiSectorModPlugin extends BaseModPlugin {
         SessionGuard guardScript = new SessionGuard();
         Global.getSector().addTransientScript(guardScript);
         Global.getSector().getListenerManager().addListener(guardScript, true);
+        Global.getSector().addTransientScript(new multisector.sync.NoRetirement());
+        multisector.sync.RecoveryCorp.forget();
+        multisector.sync.RecoveryCorp recovery = new multisector.sync.RecoveryCorp();
+        Global.getSector().addTransientScript(recovery); // the agent at the bars
+        Global.getSector().addTransientListener(recovery); // lost ships, and the market tab
         // Transient plugins aren't saved, but unregister first in case this sector already has one.
         NpcInteractionGuard guard = new NpcInteractionGuard();
         Global.getSector().unregisterPlugin(guard.getId());
@@ -126,6 +131,7 @@ public class MultiSectorModPlugin extends BaseModPlugin {
         multisector.ui.PlayersIntel.removeAll(); // players and pings on the sector map
         multisector.sync.MapMarks.removeAll(); // and on the system and hyperspace maps
         NpcSync.releaseForSave();
+        multisector.sync.RecoveryCorp.beforeSave(); // its bar agent and market tab
         try {
             SessionGuard.beforeSave(); // host: friends save too; friends: our character is exported with it
         } catch (RuntimeException e) {

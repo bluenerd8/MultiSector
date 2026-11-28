@@ -253,6 +253,7 @@ final class PlayerAggro {
         if (f.getBattle() != null || FleetLocks.isHeld(f) || f.isStationMode() || f.getAI() == null) return false;
         MemoryAPI m = f.getMemoryWithoutUpdate();
         if (m.getBoolean(NpcSync.DRIVEN_FLAG) || m.getBoolean(NpcSync.HIDDEN_FLAG) || m.getBoolean(NpcSync.MIRROR_FLAG)) return false;
+        if (MissionTargets.isOwnTarget(f)) return false; // only our game can deal with it: never forced on others
         if (m.getBoolean(MemFlags.MEMORY_KEY_MAKE_NON_AGGRESSIVE) || m.getBoolean(MemFlags.FLEET_IGNORES_OTHER_FLEETS)) return false;
         if (m.getBoolean(MemFlags.MEMORY_KEY_TRADE_FLEET) && !m.getBoolean(MemFlags.MEMORY_KEY_MAKE_AGGRESSIVE)) return false;
         if (f.getAI().isFleeing()) return false;

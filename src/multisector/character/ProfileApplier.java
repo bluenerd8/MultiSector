@@ -43,6 +43,12 @@ public final class ProfileApplier {
         return done != null && (downloadId == null || downloadId.isEmpty() || downloadId.equals(done));
     }
 
+    /** Which download this copy's character was chosen for ("unknown" if it didn't say), or null if none yet. */
+    public static String appliedFor() {
+        Object done = Global.getSector().getPersistentData().get(APPLIED_KEY);
+        return done == null ? null : done.toString();
+    }
+
     private static void markApplied(String downloadId) {
         // The copy's recovery offers were the host's character's, not ours.
         multisector.sync.JointBattle.dropOffers();
