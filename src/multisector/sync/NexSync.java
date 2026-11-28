@@ -333,9 +333,10 @@ public final class NexSync implements EveryFrameScript {
         for (Iterator<Map.Entry<IntelInfoPlugin, String>> it = newsIds.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<IntelInfoPlugin, String> e = it.next();
             if (live.contains(e.getKey())) continue;
+            String id = e.getValue(); // before removing: an IdentityHashMap entry can't be read once it's gone
             it.remove();
-            newsSent.remove(e.getValue());
-            s.sendWorldEvent(new JSONObject().put("e", "nexintel").put("id", e.getValue()).put("ended", true).toString());
+            newsSent.remove(id);
+            s.sendWorldEvent(new JSONObject().put("e", "nexintel").put("id", id).put("ended", true).toString());
         }
     }
 

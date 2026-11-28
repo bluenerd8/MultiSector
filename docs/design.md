@@ -980,6 +980,12 @@ Step 3 of the plan, for contacts and learned blueprints. Missions, story flags, 
   - the log says which respawn ran and why ("fleet lost: our respawn / the game's respawn (session …, others …, joined …)").
 - **Domain-era drones (and Remnant ships) in the battle wreckage.** They're unboardable unless you have Automated Ships (`auto_rec`, which the skill adds to `Misc.getAllowedRecoveryTags()`). The leader's game left them out of the wreckage when the leader lacked the skill, so a salvage-defender fight left nothing for a joiner who had it. Hulls tagged `auto_rec` (or their D-hull parent) now go in; each joiner's game checks its own skills when they open it (`Wreckage`), as before.
 
+## 37. Fix: the host's Nexerelin news never ended on friends' games (0.1.24)
+
+From 0.1.18, the host's `NexSync.sendNews` read an `IdentityHashMap` entry after removing it, which Java forbids ("Entry was removed"). So each time a Nexerelin intel left the host's list, the loop threw before sending `{"e":"nexintel","ended":true}`. Friends' mirrored copies of it stayed open until the session ended (76 times in one evening's test). The id is now read before the entry is removed. A check of every other entry-after-remove in the code found only plain `HashMap`s, where it's safe.
+
+Also from the 0.1.23 check: the `v0.1.23` tag points at the 0.1.22 commit. 0.1.23's own changes (the Recovery Corp hired per port, for 3 days) were committed afterwards, as "MultiSector 0.1.23". The release zip matches that commit exactly.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
