@@ -80,6 +80,13 @@ public final class WorldBound {
     private static final String STORE_KEY = "$multisector_worldbound";
     /** A friend's copy: {name, dl, seq, carried}, set once our record is applied here. */
     private static final String LOCAL_KEY = "$multisector_worldboundLocal";
+    /**
+     * A friend's copy: the storage here is the friend's own, so it goes into
+     * their character file (from 0.1.32 storage is kept there, with the fleet).
+     */
+    private static final String STORAGE_OURS_KEY = "$multisector_storageOurs";
+    /** A friend's copy: storage of theirs that can't be here (a port that's gone, a missing mod's item). */
+    private static final String STORAGE_CARRIED_KEY = "$multisector_storageCarried";
 
     private static final long CHECK_NANOS = 5_000_000_000L;
     private static final long RESEND_NANOS = 10_000_000_000L;
@@ -107,6 +114,8 @@ public final class WorldBound {
     // ---- host
     private static boolean backupDirty;
     private static long nextBackup;
+    /** This load's records have been checked against the backup. */
+    private static boolean backupMerged;
 
     // ================================================================ every frame
 
@@ -115,6 +124,10 @@ public final class WorldBound {
         long now = System.nanoTime();
         try {
             if (s.getState() == Session.State.HOSTING) {
+                if (!backupMerged) {
+                    backupMerged = true;
+                    mergeBackup();
+                }
                 if (backupDirty && now - nextBackup >= 0) {
                     nextBackup = now + BACKUP_NANOS;
                     backupDirty = false;
@@ -168,7 +181,7 @@ public final class WorldBound {
                 blocked = true;
                 log.warn("[MultiSector] the host has a newer record of our progress (" + j.optLong("have")
                         + ", ours " + seq + "): not sending this copy's");
-                s.notice("The host has newer contacts, blueprints and storage of yours than this copy of the world. "
+                s.notice("The host has newer contacts and blueprints of yours than this copy of the world. "
                         + "This copy's aren't kept: get a fresh copy (F8) to carry on with them.");
             } else {
                 log.warn("[MultiSector] the host refused our progress record: " + j.optString("why"));
@@ -222,16 +235,66 @@ public final class WorldBound {
                     .put("day", Global.getSector().getClock().getTimestamp()));
             Global.getSector().getPersistentData().put(STORE_KEY, all.toString());
             backupDirty = true;
-            log.info("[MultiSector] kept " + name + "'s contacts, blueprints and storage (" + n + ")");
+            log.info("[MultiSector] kept " + name + "'s contacts and blueprints (" + n + ")");
         }
         s.sendSocialTo(m.from, new JSONObject().put("k", "wback").put("seq", n).put("sum", sum).put("ok", true).toString());
     }
 
-    /** A readable copy for recovery by hand. Never loaded. */
+    private static String backupFile() {
+        return CharacterExporter.worldFile(Global.getSector().getSeedString())
+                .replace("multisector_world_", "multisector_worldbound_");
+    }
+
+    /**
+     * Host, once per load: a player whose record in the backup is newer than
+     * the one in this save (an older save was loaded) gets the backup's. A
+     * friend's fleet never goes back with the host's save, so what they keep
+     * here mustn't either. Each record's checksum is checked; a damaged one
+     * is left out.
+     */
+    private static void mergeBackup() {
+        JSONObject backup;
+        try {
+            String text = Global.getSettings().readTextFileFromCommon(backupFile());
+            if (text == null || text.trim().isEmpty()) return;
+            backup = new JSONObject(text);
+        } catch (Exception e) {
+            return; // no backup yet
+        }
+        JSONObject all = storeOrNull();
+        if (all == null) return; // damaged: never touched
+        boolean changed = false;
+        Iterator<?> it = backup.keys();
+        while (it.hasNext()) {
+            String name = (String) it.next();
+            JSONObject b = backup.optJSONObject(name);
+            if (b == null) continue;
+            String d = b.optString("d", "");
+            if (!sum(d).equals(b.optString("sum"))) {
+                log.warn("[MultiSector] the backup of " + name + "'s progress is damaged; not using it");
+                continue;
+            }
+            JSONObject had = all.optJSONObject(name);
+            long have = had == null ? 0 : had.optLong("seq", 0);
+            if (b.optLong("seq", 0) <= have) continue;
+            try {
+                check(new JSONObject(d));
+            } catch (Exception e) {
+                log.warn("[MultiSector] the backup of " + name + "'s progress can't be read; not using it");
+                continue;
+            }
+            put(all, name, b);
+            changed = true;
+            log.info("[MultiSector] " + name + "'s progress in this save was older (" + have + ") than the backup's ("
+                    + b.optLong("seq", 0) + "): using the backup's");
+        }
+        if (changed) Global.getSector().getPersistentData().put(STORE_KEY, all.toString());
+    }
+
+    /** A readable copy for recovery, and for loading an older save (see mergeBackup). */
     private static void writeBackup() {
         try {
-            String file = CharacterExporter.worldFile(Global.getSector().getSeedString())
-                    .replace("multisector_world_", "multisector_worldbound_");
+            String file = backupFile();
             JSONObject all = storeOrNull();
             if (all == null) return; // keep the last good backup
             Global.getSettings().writeTextFileToCommon(file, all.toString(2));
@@ -256,7 +319,14 @@ public final class WorldBound {
             seq = Math.max(stored, local.optLong("seq", 0));
             JSONObject c = local.optJSONObject("carried");
             carried = c == null ? new JSONObject() : c;
-            log.info("[MultiSector] continuing this copy's own contacts, blueprints and storage (" + seq + ")");
+            // Before 0.1.32 the record carried storage too: what it held for later goes with the character now.
+            JSONObject oldSt = carried.optJSONObject("storage");
+            if (oldSt != null) {
+                if (!storageIsOurs()) setCarriedStorage(oldSt);
+                carried.remove("storage");
+            }
+            markStorageOurs(); // our record was applied here before: the storage in this copy is ours
+            log.info("[MultiSector] continuing this copy's own contacts and blueprints (" + seq + ")");
             return;
         }
         JSONObject d;
@@ -277,11 +347,17 @@ public final class WorldBound {
                     + "and nothing is sent this session. The host's backup in saves/common has them.");
             return;
         }
+        boolean tookStorage = !storageIsOurs();
         String result = apply(d);
         seq = stored;
         keepLocal();
         log.info("[MultiSector] applied our progress record (" + stored + "): " + result);
-        if (entry != null) s.notice("Your contacts, blueprints and storage in this world are back: " + result + ".");
+        if (tookStorage) {
+            // Storage is kept with the fleet from now on: write it there at once, so it's never in neither place.
+            log.info("[MultiSector] our storage came from the host's record this once; it's kept with our character now");
+            SessionGuard.exportCharacter("storage now kept with the character");
+        }
+        if (entry != null) s.notice("Your contacts and blueprints in this world are back: " + result + ".");
         else if (result.contains("host's")) s.notice("Contacts and storage here are your own now: " + result + ".");
     }
 
@@ -381,10 +457,38 @@ public final class WorldBound {
             }
             if (kept.length() > 0) put(keptBp, key, kept);
         }
-        // Storage: ours, not the host's.
-        JSONObject st = d.optJSONObject("storage");
+        // Storage is our character's (put back with the fleet). Only a character file from before 0.1.32 has
+        // none: then it comes from this record, this once.
+        int[] n = null;
         JSONObject keptSt = new JSONObject();
-        int stores = 0, emptied = 0;
+        if (!storageIsOurs()) {
+            n = new int[2];
+            keptSt = fillAll(d.optJSONObject("storage"), n);
+            setCarriedStorage(keptSt);
+            markStorageOurs();
+        }
+        if (keptContacts.length() > 0) put(carried, "contacts", keptContacts);
+        if (keptBp.length() > 0) put(carried, "bp", keptBp);
+        String r = contacts + " contact" + (contacts == 1 ? "" : "s") + ", " + learned + " blueprint"
+                + (learned == 1 ? "" : "s") + " added";
+        if (n != null) r += ", " + storageNote(n);
+        if (ended > 0) r += " (the host's " + ended + " ended on your copy)";
+        if (keptContacts.length() + keptBp.length() + keptSt.length() > 0) r += "; some kept for later (missing here)";
+        return r;
+    }
+
+    private static String storageNote(int[] n) {
+        String r = n[0] + " storage" + (n[0] == 1 ? "" : "s") + " filled";
+        if (n[1] > 0) r += " (the host's things taken out of " + n[1] + " storage" + (n[1] == 1 ? "" : "s") + " on your copy)";
+        return r;
+    }
+
+    /**
+     * Every storage here that isn't a colony's: the host's things out, ours in.
+     * n gets {filled, emptied}. Returns what can't be here, kept for later.
+     */
+    private static JSONObject fillAll(JSONObject st, int[] n) {
+        JSONObject keptSt = new JSONObject();
         Map<String, SubmarketAPI> here = storages();
         for (Map.Entry<String, SubmarketAPI> e : here.entrySet()) {
             JSONObject mine = st == null ? null : st.optJSONObject(e.getKey());
@@ -393,9 +497,9 @@ public final class WorldBound {
                 boolean hostHad = !c.isEmpty()
                         || (c.getMothballedShips() != null && !c.getMothballedShips().getMembersListCopy().isEmpty());
                 JSONObject left = fill(e.getValue(), mine);
-                if (hostHad) emptied++;
+                if (hostHad) n[1]++;
                 if (left.length() > 0) put(keptSt, e.getKey(), left);
-                if (mine != null && (has(mine, "cargo") || has(mine, "ships"))) stores++;
+                if (mine != null && (has(mine, "cargo") || has(mine, "ships"))) n[0]++;
             } catch (Exception ex) {
                 log.warn("[MultiSector] couldn't put back our storage at " + e.getKey(), ex);
                 if (mine != null) put(keptSt, e.getKey(), mine);
@@ -406,15 +510,51 @@ public final class WorldBound {
             String id = (String) it.next();
             if (!here.containsKey(id)) put(keptSt, id, st.optJSONObject(id)); // that port isn't here
         }
-        if (keptContacts.length() > 0) put(carried, "contacts", keptContacts);
-        if (keptBp.length() > 0) put(carried, "bp", keptBp);
-        if (keptSt.length() > 0) put(carried, "storage", keptSt);
-        String r = contacts + " contact" + (contacts == 1 ? "" : "s") + ", " + learned + " blueprint"
-                + (learned == 1 ? "" : "s") + " added, " + stores + " storage" + (stores == 1 ? "" : "s") + " filled";
-        if (ended > 0) r += " (the host's " + ended + " ended on your copy)";
-        if (emptied > 0) r += " (the host's things taken out of " + emptied + " storage" + (emptied == 1 ? "" : "s") + " on your copy)";
-        if (keptContacts.length() + keptBp.length() + keptSt.length() > 0) r += "; some kept for later (missing here)";
+        return keptSt;
+    }
+
+    // ================================================================ storage, kept with the character
+
+    /**
+     * Our character is being put into this copy: so is our storage, from the
+     * character file, saved together with the fleet so the two always match.
+     * Returns a summary.
+     */
+    public static String applyStorage(JSONObject st) {
+        int[] n = new int[2];
+        JSONObject kept = fillAll(st, n);
+        setCarriedStorage(kept);
+        markStorageOurs();
+        String r = storageNote(n) + (kept.length() > 0 ? "; some kept for later (missing here)" : "");
+        log.info("[MultiSector] put back our storage from our character: " + r);
         return r;
+    }
+
+    /**
+     * Our storage for the character file, or null if the storage in this copy
+     * isn't ours yet (the host's things are still in it).
+     */
+    public static JSONObject storageForExport() {
+        if (!storageIsOurs()) return null;
+        try {
+            return storageNow(json(STORAGE_CARRIED_KEY));
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't read our storage for the character file", e);
+            return null;
+        }
+    }
+
+    private static boolean storageIsOurs() {
+        return Boolean.TRUE.equals(Global.getSector().getPersistentData().get(STORAGE_OURS_KEY));
+    }
+
+    private static void markStorageOurs() {
+        Global.getSector().getPersistentData().put(STORAGE_OURS_KEY, Boolean.TRUE);
+    }
+
+    private static void setCarriedStorage(JSONObject kept) {
+        if (kept == null || kept.length() == 0) Global.getSector().getPersistentData().remove(STORAGE_CARRIED_KEY);
+        else Global.getSector().getPersistentData().put(STORAGE_CARRIED_KEY, kept.toString());
     }
 
     /**
@@ -538,7 +678,7 @@ public final class WorldBound {
 
     // ================================================================ friend: the record
 
-    /** Our contacts, blueprints and storage as they are now, plus what we're carrying. Sorted, so equal means unchanged. */
+    /** Our contacts and blueprints as they are now, plus what we're carrying. Sorted, so equal means unchanged. */
     private static JSONObject record() throws Exception {
         TreeMap<String, JSONObject> byId = new TreeMap<String, JSONObject>();
         for (ContactIntel c : contacts()) {
@@ -583,9 +723,12 @@ public final class WorldBound {
             for (int i = 0; extra != null && i < extra.length(); i++) ids.add(extra.optString(i));
             bp.put(key, new JSONArray(ids));
         }
-        // Storage: what's in each one now, plus what we're carrying for ports or items that aren't here.
+        return new JSONObject().put("contacts", contacts).put("bp", bp);
+    }
+
+    /** Each storage's contents now, plus what we're carrying for ports or items that aren't here. Sorted. */
+    private static JSONObject storageNow(JSONObject carriedSt) throws Exception {
         JSONObject storage = new JSONObject();
-        JSONObject carriedSt = carried.optJSONObject("storage");
         Map<String, SubmarketAPI> here = storages();
         Set<String> ids = new TreeSet<String>(here.keySet());
         Iterator<?> ci = carriedSt == null ? null : carriedSt.keys();
@@ -616,7 +759,7 @@ public final class WorldBound {
             if (unlocked) one.put("unlocked", true);
             storage.put(id, one);
         }
-        return new JSONObject().put("contacts", contacts).put("bp", bp).put("storage", storage);
+        return storage;
     }
 
     private static List<ContactIntel> contacts() {
@@ -725,5 +868,6 @@ public final class WorldBound {
         nextCheck = 0;
         carried = new JSONObject();
         backupDirty = false;
+        backupMerged = false;
     }
 }

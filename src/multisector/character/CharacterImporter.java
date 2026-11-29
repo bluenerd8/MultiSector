@@ -102,15 +102,25 @@ final class CharacterImporter {
         // Back in the same world: your standing with the factions, and where you were.
         boolean sameWorld = Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""));
         String where = "";
+        String storage = "";
         if (sameWorld) {
             relations(export.optJSONObject("relations"));
             where = place(fleet, export.optJSONObject("where"));
+            // Our storage, saved with this fleet. A file from before 0.1.32 has none: the host's record has it then.
+            if (export.has("storage")) {
+                try {
+                    storage = multisector.sync.WorldBound.applyStorage(export.optJSONObject("storage"));
+                } catch (RuntimeException e) {
+                    log.warn("[MultiSector] couldn't put back our storage", e);
+                }
+            }
         }
 
         String name = player.getNameString();
         log.info("[MultiSector] imported character " + name + ": " + shipCount + " ships, " + officers.size()
                 + " officers; skipped " + skipped);
-        String msg = "you're now " + name + " with your imported fleet (" + shipCount + " ships)" + where + ".";
+        String msg = "you're now " + name + " with your imported fleet (" + shipCount + " ships)" + where + "."
+                + (storage.isEmpty() ? "" : " Your storage: " + storage + ".");
         if (!skipped.isEmpty()) {
             msg += " Left behind because this game doesn't have them (missing mods?): " + summarize(skipped) + ".";
         }

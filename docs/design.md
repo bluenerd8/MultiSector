@@ -995,7 +995,7 @@ Also from the 0.1.23 check: the `v0.1.23` tag points at the 0.1.22 commit. 0.1.2
 - **A fresh copy:** every such storage is emptied of the host's things and filled with the friend's own. The friend's ships are built first, so a failure leaves that storage as it was. A storage they paid to open is opened. Storage is never closed, since abandoned stations come open. The notice says how many were filled, and how many had the host's things taken out.
 - **Missing here:** a port that's gone, or an item or hull this game doesn't have, is kept in `carried.storage` and sent again with every record.
 - **Upgrading from 0.1.24:** a friend's record has no storage yet, so the first fresh copy has empty storage outside colonies (theirs was already lost), and fills from then on.
-- **The gap is as for contacts:** a change in the last few seconds before the host saves may be missing from the next copy.
+- **The gap is as for contacts:** a change in the last few seconds before the host saves may be missing from the next copy. (From 0.1.32 storage is kept with the fleet in the character file instead: section 41.)
 
 **Recovery Corp cargo** (section 36): the hold now gets the cargo the fleet had going into the battle, crew included, instead of what the game left after taking it.
 
@@ -1073,6 +1073,24 @@ Found in testing on 2026-11-29: the host closed their game and friends stayed in
   - **Friends are asked at every reload.** Before, a friend who had chosen "Play on in this copy" was never asked again (`staleAgainst` holds the host load the copy was last found stale against). The host gets a notice, and the log records the dialog and the choice.
 - **The launcher shares the save the game is playing.** A fresh save goes into the save the game has loaded, which may not be the one picked in the launcher. After the game saves for a downloading friend, the launcher looks for the save folder whose `descriptor.xml` just changed. If that's another save of the same world (same seed), friends get it from then on ("The game is playing ... now"). Before, they got the picked save, an older copy that was out of date the moment it loaded, so asking for a fresh copy could never fix it.
 - **The save picker shows each save's own name** (the name typed when saving, the game's `<desc>` right after the mod list): "horror (horrorO)". Saves without one show the character name as before. A joining friend's lobby view still shows only the character name; adding the save name there needs a protocol change.
+
+## 41. Storage kept with the fleet, and the world's date in the save list (0.1.32)
+
+**The problem (2026-11-29 test).** A friend's fleet lives in their character file on their own PC, written at every save and when they leave. Their storage (section 38) lived in the host's save. So the two were saved at different times, in different places, and they drifted apart:
+- **The host loads an older save.** Storage goes back to that save, the fleet doesn't. A ship put into storage since then is in neither place; one taken out is in both, and can be taken again.
+- **The friend quits without saving.** Their storage record had already reached the host, but their fleet file wasn't written.
+- **A friend joins on an out-of-date copy.** It carries an older record. The log had "Febs sent an older progress record (6, kept 12)" and a copy with Febs's Sindria storage empty.
+
+**Now storage goes with the fleet.**
+- **The character file** (`multisector_world_<seed>.json`) has `storage` (same shape as the record's: by market id, `cargo`, `ships`, `unlocked`). It's written at the same moment as the fleet (`WorldBound.storageForExport`), and it includes what's carried for ports or items that aren't here (`$multisector_storageCarried` on the copy).
+- **Bringing the character into a fresh copy** of the same world puts it back (`WorldBound.applyStorage`): every storage outside colonies emptied of the host's things and filled with the friend's, as before. The copy is marked (`$multisector_storageOurs`): only then does an export write the copy's storage. Before that, an export keeps the file's last storage.
+- **The record sent to the host** keeps only contacts and blueprints.
+- **Upgrading:** a character file from before 0.1.32 has no storage. Then it comes from the host's record once, as before, and the character file is written at once ("storage now kept with the character").
+- **Loading an older save no longer touches anyone's storage**, and quitting without saving loses fleet and storage changes together.
+
+**The host's backup is used when an older save is loaded** (`WorldBound.mergeBackup`, once per load while hosting). `saves/common/multisector_worldbound_<seed>.json` is written every 30 s. A player whose record there has a higher sequence than the save's (checksum and shape checked) gets the backup's. This brings back storage lost to an older save before 0.1.32 (Febs's record 14 had five ships at Sindria). It also means a friend's contacts and blueprints no longer go back with the host's save. That matches the fleet, which never did.
+
+**The save list shows the world's date** ("Mar 15, c206"), read from the descriptor's `gameDate` timestamp the way the game's own clock does (a default `GregorianCalendar`, the cycle as its year).
 
 ## Still to do (roadmap)
 

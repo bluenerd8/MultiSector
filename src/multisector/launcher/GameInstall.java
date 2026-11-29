@@ -70,17 +70,20 @@ final class GameInstall {
         final String characterName;
         /** The name typed when saving (the game's &lt;desc&gt;, e.g. "horrorO"), or "" if none. */
         final String saveName;
+        /** The date in the game's world, as the game writes it ("Mar 15, c206"), or "" if unknown. */
+        final String worldDate;
         final String saveDate;
         final String gameVersion;
         final long sizeBytes;
         /** The MultiSector version that last saved it, or "" if it hasn't been played with MultiSector. */
         final String modVersion;
 
-        SaveInfo(File folder, String characterName, String saveName, String saveDate, String gameVersion,
-                 long sizeBytes, String modVersion) {
+        SaveInfo(File folder, String characterName, String saveName, String worldDate, String saveDate,
+                 String gameVersion, long sizeBytes, String modVersion) {
             this.folder = folder;
             this.characterName = characterName;
             this.saveName = saveName;
+            this.worldDate = worldDate;
             this.saveDate = saveDate;
             this.gameVersion = gameVersion;
             this.sizeBytes = sizeBytes;
@@ -95,7 +98,7 @@ final class GameInstall {
 
         @Override
         public String toString() {
-            return label() + "   -   saved " + saveDate + "   (" + megabytes(sizeBytes) + ")   "
+            return label() + (worldDate.isEmpty() ? "" : "   -   " + worldDate) + "   -   saved " + saveDate + "   (" + megabytes(sizeBytes) + ")   "
                     + (modVersion.isEmpty() ? "not played with MultiSector yet" : "MultiSector " + modVersion);
         }
     }
@@ -130,12 +133,29 @@ final class GameInstall {
             // The save's own name is the <desc> right after the mod list (mod specs have <desc>s too).
             Matcher named = Pattern.compile("</enabledMods>\\s*<desc>([^<]*)</desc>").matcher(xml);
             String saveName = named.find() ? unescapeXml(named.group(1).trim()) : "";
-            return new SaveInfo(dir, orDefault(tag(xml, "characterName"), dir.getName()), saveName,
+            Matcher when = Pattern.compile("(?s)<gameDate[^>]*>.*?<timestamp>(-?\\d+)</timestamp>").matcher(xml);
+            String worldDate = when.find() ? worldDate(Long.parseLong(when.group(1))) : "";
+            return new SaveInfo(dir, orDefault(tag(xml, "characterName"), dir.getName()), saveName, worldDate,
                     localTime(tag(xml, "saveDate")), orDefault(tag(xml, "gameVersion"), "?"), size,
                     mod.find() ? mod.group(1).trim() : "");
         } catch (IOException e) {
             return null;
         }
+    }
+
+    private static final String[] MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+            "Nov", "Dec"};
+
+    /**
+     * A game clock timestamp as the game shows it: "Mar 15, c206". Worked out
+     * the way the game's own clock does (a default GregorianCalendar, the cycle
+     * being its year), so it reads the same as in the game on this PC.
+     */
+    static String worldDate(long timestamp) {
+        java.util.GregorianCalendar cal = new java.util.GregorianCalendar();
+        cal.setTimeInMillis(timestamp);
+        return MONTHS[cal.get(java.util.Calendar.MONTH)] + " " + cal.get(java.util.Calendar.DAY_OF_MONTH) + ", c"
+                + cal.get(java.util.Calendar.YEAR);
     }
 
     /** "2026-11-21 16:32:26.559 UTC" -> "2026-11-22 00:32" in this PC's time zone. */

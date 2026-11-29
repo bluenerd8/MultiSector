@@ -24,7 +24,9 @@ import java.util.List;
  *
  * Everything goes through the game's API, so modded ships, weapons, hullmods
  * and skills export like vanilla ones. Things tied to this world (colonies,
- * reputation, story progress, storage) stay behind.
+ * story progress) stay behind. Storage at ports goes with the fleet (written
+ * at the same moment, so the two always match), and is put back only in the
+ * same world, like standing and position.
  */
 public final class CharacterExporter {
 
@@ -106,6 +108,17 @@ public final class CharacterExporter {
             relations.put(f.getId(), me.getRelationship(f.getId()));
         }
         root.put("relations", relations);
+        // Storage, with the fleet. A copy whose storage still holds the host's things keeps the file's last one.
+        JSONObject storage = multisector.sync.WorldBound.storageForExport();
+        if (storage == null && !EXPORT_FILE.equals(file)) {
+            try {
+                String prev = Global.getSettings().readTextFileFromCommon(file);
+                if (prev != null && !prev.trim().isEmpty()) storage = new JSONObject(prev).optJSONObject("storage");
+            } catch (Exception ignored) {
+                // no file yet, or unreadable: nothing to keep
+            }
+        }
+        if (storage != null) root.put("storage", storage);
 
         String text = root.toString();
         if (text.length() > 1000000) {
