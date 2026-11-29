@@ -1,0 +1,2 @@
+id,trigger,conditions,script,text,options,notes
+multisector_joinCreationOption,DialogOptionSelected,MultiSector_JoinCreationOption,MultiSector_JoinCreationOption fire,,,"MultiSector: in a joining player's new-character dialog (in the campaign), a paginated list's pick (Nexerelin's faction list) goes on to the new-game rules, which only hear it at the title screen"

@@ -44,7 +44,9 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
     private static final String[] HIDDEN_OPTIONS = {"ngcRandom", "ngcRandomExt1", "ngcRandomExt2", "ngcRandomExt3",
             "ngcDevStart", "ngcDevStart2",
             // Nexerelin: back to its sector set-up, and starts that need a new world's own scripts
-            "exerelinNGCOptionsBack", "nex_NGCCustomStart", "nex_NGCFreeStart", "nex_NGCDevStart", "nex_NGCDevStartFast"};
+            "exerelinNGCOptionsBack", "nex_NGCCustomStart", "nex_NGCFreeStart", "nex_NGCDevStart", "nex_NGCDevStartFast",
+            // and your own faction: its fleet step froze friends' games (0.1.33 test); joining a faction works
+            "nex_NGCJoinOwnFaction"};
     /** Our own first trigger when Nexerelin runs the new-game flow: no rule answers it, so nothing of a new world shows. */
     private static final String NEX_START = "MultiSectorJoinCreation";
 
@@ -57,6 +59,10 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
     private final String host;
     private final int port;
     private boolean finished;
+    /** For the log: the last choice seen, and whether any options were left last frame. */
+    private String lastPicked;
+    private boolean hadOptions = true;
+    private static final org.apache.log4j.Logger log = Global.getLogger(StartOptionsDialog.class);
     /** The player fleet's memory keys before the dialog: the new-game rules' leftovers are the rest. */
     private java.util.Set<String> keysBefore;
 
@@ -102,6 +108,7 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
         super.init(dialog);
         keysBefore = new java.util.HashSet<String>(local().getKeys());
         keysBefore.remove(DATA_KEY);
+        log.info("[MultiSector] new character: dialog open" + (multisector.nex.Nex.enabled() ? " (Nexerelin's steps)" : ""));
         if (multisector.nex.Nex.enabled()) {
             // Straight to Nexerelin's character steps: faction, starting fleet, rank and assets.
             dialog.getTextPanel().addPara("Your character for the host's world. The world itself is the host's, "
@@ -129,17 +136,84 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
             return;
         }
         if (text != null) dialog.addOptionSelectedText(optionData);
+        noteChoice(id);
+        if (isHidden(id)) {
+            refuse();
+            return;
+        }
         MemoryAPI mem = local();
         mem.set("$option", id);
         mem.expire("$option", 0);
-        if (!fireBest("NewGameOptionSelected")) fireBest("DialogOptionSelected");
+        if (!fireBest("NewGameOptionSelected")) {
+            inFallback = true; // a mod's own dialog rule: not ours to pass on
+            try {
+                fireBest("DialogOptionSelected");
+            } finally {
+                inFallback = false;
+            }
+        }
         tidyOptions(dialog);
     }
 
     @Override
     public void advance(float amount) {
         super.advance(amount);
+        // Nexerelin's panel buttons (faction, starting fleet) set $option and fire the rules themselves.
+        Object o = local().get("$option");
+        if (o instanceof String) noteChoice((String) o);
         tidyOptions(dialog);
+        if (!finished && dialog != null) {
+            boolean has = dialog.getOptionPanel().hasOptions();
+            if (has != hadOptions) {
+                log.info("[MultiSector] new character: " + (has ? "options back" : "no options left") + " after " + lastPicked);
+                hadOptions = has;
+            }
+        }
+    }
+
+    /**
+     * A pick from a paginated list (Nexerelin's faction list), passed on by
+     * our rule (MultiSector_JoinCreationOption): outside the title screen
+     * such a list fires DialogOptionSelected, which no new-game rule hears.
+     * Its text is already shown.
+     */
+    /** For our rule: a DialogOptionSelected here came from a paginated list, not from our own fallback. */
+    public boolean passesPaginatedPicks() {
+        return !inFallback && !finished;
+    }
+
+    private boolean inFallback;
+
+    public void fromPaginated(String id) {
+        noteChoice(id);
+        if (isHidden(id)) {
+            refuse(); // another page of the list can still show one
+            return;
+        }
+        MemoryAPI mem = local();
+        mem.set("$option", id);
+        mem.expire("$option", 0);
+        if (!fireBest("NewGameOptionSelected")) log.info("[MultiSector] new character: no rule for " + id);
+        tidyOptions(dialog);
+    }
+
+    private static boolean isHidden(String id) {
+        for (String h : HIDDEN_OPTIONS) if (h.equals(id)) return true;
+        return false;
+    }
+
+    /** A start that's hidden here was picked anyway: say so, and show the starts again. */
+    private void refuse() {
+        dialog.getTextPanel().addPara("That start needs a new world, so it isn't offered when joining a shared one.",
+                com.fs.starfarer.api.util.Misc.getNegativeHighlightColor());
+        if (!multisector.nex.Nex.enabled() || !fireBest("ExerelinNGCStep2")) tidyOptions(dialog);
+    }
+
+    /** Each step goes in the log, so a dialog that gets stuck shows where. */
+    private void noteChoice(String id) {
+        if (id.equals(lastPicked)) return;
+        lastPicked = id;
+        log.info("[MultiSector] new character: picked " + id);
     }
 
     /** Hides starts that can't work here, and finishes when the character choices are done. */
@@ -156,6 +230,7 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
 
     private void finish(InteractionDialogAPI dialog) {
         finished = true;
+        log.info("[MultiSector] new character: choices done after " + lastPicked);
         MemoryAPI mem = local();
         ProfileApplier.StartFlags flags = new ProfileApplier.StartFlags();
         flags.explorer = mem.getBoolean("$ngcExplorerSelected");
