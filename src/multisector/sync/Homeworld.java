@@ -50,6 +50,10 @@ public final class Homeworld {
 
     private static final long ASK_NANOS = 10_000_000_000L;
     private static final float MAX_HAZARD = 1.75f;
+    /** A friend's homeworld scores at least this (Nexerelin wants 2). */
+    private static final float MIN_SCORE = 2.2f;
+    /** Nexerelin gives a system with a gate +1; not for friends' homeworlds. */
+    private static final float GATE_BONUS = 0f;
     /** Farther than this from the core (hyperspace units) isn't "the usual areas". */
     private static final float MAX_DISTANCE = 25000f;
 
@@ -248,11 +252,11 @@ public final class Homeworld {
         return false;
     }
 
-    /** Nexerelin's homeworld score (ExerelinProcGen.getDesirability); it wants 2 or more. */
+    /** Nexerelin's homeworld score (ExerelinProcGen.getDesirability), its gate bonus set by GATE_BONUS; we want MIN_SCORE. */
     static float desirability(MarketAPI m, StarSystemAPI sys) {
         float d = 0.5f;
         for (MarketConditionAPI c : m.getConditions()) d += desirability(c.getId());
-        if (sys != null && !sys.getEntitiesWithTag(Tags.GATE).isEmpty()) d += 1;
+        if (sys != null && !sys.getEntitiesWithTag(Tags.GATE).isEmpty()) d += GATE_BONUS;
         return d;
     }
 
@@ -292,23 +296,23 @@ public final class Homeworld {
     /**
      * Brings the planet up to Nexerelin's homeworld minimum if it's short:
      * habitable, then a mild climate, then its worst hazards go, until it
-     * scores 2 and its hazard is at most 175%. The host's save gets the
+     * scores MIN_SCORE (2.2) and its hazard is at most 175%. The host's save gets the
      * same conditions with the colony (ColonySync sends them).
      */
     private static void upgrade(PlanetAPI planet) {
         MarketAPI m = planet.getMarket();
         StarSystemAPI sys = planet.getStarSystem();
         java.util.List<String> changes = new java.util.ArrayList<String>();
-        if (desirability(m, sys) >= 2 && hazard(m) <= MAX_HAZARD) return;
+        if (desirability(m, sys) >= MIN_SCORE && hazard(m) <= MAX_HAZARD) return;
         if (!m.hasCondition(Conditions.HABITABLE)) {
             m.addCondition(Conditions.HABITABLE);
             changes.add("+habitable");
         }
-        if (desirability(m, sys) < 2 && !m.hasCondition(Conditions.MILD_CLIMATE)) {
+        if (desirability(m, sys) < MIN_SCORE && !m.hasCondition(Conditions.MILD_CLIMATE)) {
             m.addCondition(Conditions.MILD_CLIMATE);
             changes.add("+mild climate");
         }
-        while (desirability(m, sys) < 2 || hazard(m) > MAX_HAZARD) {
+        while (desirability(m, sys) < MIN_SCORE || hazard(m) > MAX_HAZARD) {
             MarketConditionAPI worst = null;
             float worstHazard = 0;
             for (MarketConditionAPI c : m.getConditions()) {
@@ -375,6 +379,9 @@ public final class Homeworld {
         // Nexerelin's player HQ: station list index 1 (orbital station, battlestation, star fortress), and a patrol HQ.
         m.addIndustry(Industries.BATTLESTATION);
         m.addIndustry(Industries.PATROLHQ);
+        // Nexerelin's homeworld also gets a waystation, and size 5 brings ground defenses (addMilitaryStructures).
+        m.addIndustry(Industries.WAYSTATION);
+        m.addIndustry(Industries.GROUNDDEFENSES);
         for (String id : industries(m)) m.addIndustry(id); // the planet's best two, as Nexerelin allows a homeworld
         if (!m.hasSubmarket(Submarkets.LOCAL_RESOURCES)) m.addSubmarket(Submarkets.LOCAL_RESOURCES);
         if (!m.hasSubmarket(Submarkets.SUBMARKET_STORAGE)) m.addSubmarket(Submarkets.SUBMARKET_STORAGE);
@@ -422,8 +429,15 @@ public final class Homeworld {
         if (Math.max(ore, rare) > 0) want.put(Industries.REFINING, Math.max(ore, rare) * 9);
         if (volatiles > 0) want.put(Industries.FUELPROD, volatiles * 8);
         if (organics > 0) want.put(Industries.LIGHTINDUSTRY, organics * 7);
+        // As Nexerelin fills a market: farms and mines first (its primary pass), then the rest, two in all.
+        java.util.Set<String> primary = new java.util.HashSet<String>(java.util.Arrays.asList(
+                Industries.FARMING, Industries.AQUACULTURE, Industries.MINING));
         java.util.List<String> out = new java.util.ArrayList<String>(want.keySet());
-        java.util.Collections.sort(out, (x, y) -> want.get(y) - want.get(x));
+        java.util.Collections.sort(out, (x, y) -> {
+            boolean px = primary.contains(x), py = primary.contains(y);
+            if (px != py) return px ? -1 : 1;
+            return want.get(y) - want.get(x);
+        });
         return out.size() > 2 ? out.subList(0, 2) : out;
     }
 
