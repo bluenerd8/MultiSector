@@ -75,6 +75,8 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     /** Our copy isn't from the host's current load of the world. */
     private static boolean staleCopy;
     private static boolean staleShown;
+    /** The host's load our copy was found stale against, or null. */
+    private static String staleAgainst;
     /** Leave for the main menu without saving (the launcher brings a fresh copy). */
     private static boolean exitNoSave;
     /** Asks the MultiSector launcher (if open) to download the host's world again. */
@@ -94,7 +96,14 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         epoch = newEpoch();
         Session s = Session.get();
         s.setWorldEpoch(epoch);
-        if (s.getState() == Session.State.HOSTING) s.sendHostOrder("{\"k\":\"epoch\",\"id\":\"" + epoch + "\"}");
+        if (s.getState() == Session.State.HOSTING) {
+            // The shared date is this save's now, not where the previous load had got to.
+            s.getSharedClock().restart();
+            s.sendHostOrder("{\"k\":\"epoch\",\"id\":\"" + epoch + "\"}");
+            log.info("[MultiSector] loaded our world again while hosting (load " + epoch + "): friends' copies are now "
+                    + "out of date, and the shared date starts from this save");
+            s.notice("You loaded a save while hosting: friends are asked to get a fresh copy of the world.");
+        }
     }
 
     /** When we last saved on our own (not for the host), System.nanoTime, or 0. */
@@ -118,6 +127,7 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         endShown = false;
         staleCopy = false;
         staleShown = false;
+        staleAgainst = null;
         exitNoSave = false;
     }
 
@@ -238,10 +248,12 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
                 String theirs = o.optString("id", "");
                 // A copy from before world ids (an older save) can't tell: left as it is.
                 boolean stale = ours != null && !ours.isEmpty() && !theirs.isEmpty() && !ours.equals(theirs);
-                if (stale && !staleCopy) {
+                // Asked again each time the host loads a save, even after "Play on in this copy".
+                if (stale && !theirs.equals(staleAgainst)) {
                     staleShown = false;
                     log.info("[MultiSector] our copy is from load " + ours + " of the host's world; theirs is now " + theirs);
                 }
+                staleAgainst = stale ? theirs : null;
                 staleCopy = stale;
             }
         } catch (Exception e) {
@@ -417,6 +429,7 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         CampaignUIAPI ui = Global.getSector().getCampaignUI();
         if (ui == null || ui.isShowingDialog() || ui.isShowingMenu() || !ClockSync.isMapView()) return;
         staleShown = true;
+        log.info("[MultiSector] asking whether to get a fresh copy of the host's world");
         ui.showInteractionDialog(new Stale(), Global.getSector().getPlayerFleet());
     }
 
@@ -437,6 +450,7 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         }
 
         public void optionSelected(String optionText, Object optionData) {
+            log.info("[MultiSector] out-of-date copy: " + ("fresh".equals(optionData) ? "getting a fresh one" : "playing on"));
             if ("fresh".equals(optionData)) {
                 askLauncher(false);
                 exitNoSave = true; // this copy is the old one: nothing in it to keep but the character

@@ -401,7 +401,7 @@ public final class Launcher {
         hostButton.setText("Stop hosting");
         hostLaunchButton.setEnabled(false);
         saveList.setEnabled(false);
-        log("Sharing \"" + save.characterName + "\" (" + GameInstall.megabytes(save.sizeBytes) + ") on port "
+        log("Sharing \"" + save.label() + "\" (" + GameInstall.megabytes(save.sizeBytes) + ") on port "
                 + NetConfig.lobbyPort(port) + ". Friends can download it now.");
         log("Next: Launch Starsector and load that save. If Windows asks to allow Java, tick Private AND Public.");
     }

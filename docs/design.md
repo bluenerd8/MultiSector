@@ -637,10 +637,10 @@ From testing 0.0.39: autopilot behaves. Transfer command turned the joiner into 
 ### Session rules (`SessionGuard`)
 
 - **Waiting for the host** (`waitForHost`): a friend's world that has joined (or tried to) stays paused while not connected, and retries every 6 s. Loading before the host, or the host's game restarting, never lets that copy run on alone. F8 has "Stop waiting".
-- **The host ends the session** (`endWhenHostLeaves`): a BYE "The host stopped hosting". A host whose world hasn't run a frame (campaign, battle or battle view) for 90 s (back at the main menu, say) stops hosting by itself, so its port closes and nobody can join a session with no world behind it; loading the world again hosts again. Friends' characters are saved and their world saved, then a dialog takes them to the main menu (or lets them stay offline). A lost connection without a goodbye is waited out instead.
+- **The host ends the session** (`endWhenHostLeaves`): a BYE "The host stopped hosting". A host whose world hasn't run a frame (campaign, battle or battle view) for 90 s (back at the main menu, say) stops hosting by itself, so its port closes and nobody can join a session with no world behind it; loading the world again hosts again. Friends' characters are saved and their world saved, then a dialog takes them to the main menu (or lets them stay offline). From 0.1.31 the host's main menu ends it at once, and so does the host's game closing (section 40). A lost connection that times out is still waited out.
 - **Saving together** (`saveWithHost`): the host's `beforeGameSave` sends `HOST_ORDER {"k":"save"}`; friends save on their next map frame (from input handling, like `HostSaver`). A friend's every save also saves their character for that world (section 22).
 - **Waiting for everyone** (`waitForAllPlayers`, off by default): the host's save remembers who was playing (`$multisector_lastPlayers`). After loading, the clock holds for each of them, using the joining hold, so it ends when they connect or when someone unpauses.
-- **Another world loaded:** a session started in one world ends when a different world (seed) loads. Reloading the same world while hosting tells friends their copy is now ahead and to download again.
+- **Another world loaded:** a session started in one world ends when a different world (seed) loads. Reloading the same world while hosting tells friends their copy is now ahead and to download again (asked again at every reload from 0.1.31, and the shared date restarts from the loaded save: section 40).
 
 ### World state (`WorldState`, on the world-event channel)
 
@@ -1061,6 +1061,18 @@ For the next test, logged on every game:
   - A rebellion a friend's agent starts.
   - A friend's raid's effect on the market's stocks (shared markets carry stock separately).
   - Bases (hidden markets) and players' colonies (`ColonySync`'s) are left out, as for owners.
+
+## 40. Leaving and reloading while hosting, and the save picker (0.1.31)
+
+Found in testing on 2026-11-29: the host closed their game and friends stayed in. Then the host loaded another save of the same world in-game and friends' games didn't notice.
+
+- **The host's main menu ends the session at once** (`Session.worldClosed`, from `JointCombatHook`: the main menu's background battle runs combat plugins too, with `Global.getCurrentState() == TITLE`). Hosting stops with the usual goodbye, so friends get "The host ended the session". Before this, it took 90 s without a world frame. That check stays as a backstop for a main menu without its battle. A friend at the main menu leaves the host the same way.
+- **The host's game closing ends it too.** Quitting, Alt+F4 or a crash sends no goodbye, but the connection closes cleanly (end of stream) or is reset by Windows. A friend's game now takes either as the host leaving (`hostEnded`), not a dropped network. A connection that times out is still waited out, with the friend's world paused and retrying.
+- **Loading a save in the game while hosting:**
+  - **The shared date restarts from that save** (`SharedClock.restart`, re-anchored at the next map frame). Before, the session's clock kept the previous load's date, so loading an older save pushed the world forward (the log said "caught up 44.8 days to the shared clock").
+  - **Friends are asked at every reload.** Before, a friend who had chosen "Play on in this copy" was never asked again (`staleAgainst` holds the host load the copy was last found stale against). The host gets a notice, and the log records the dialog and the choice.
+- **The launcher shares the save the game is playing.** A fresh save goes into the save the game has loaded, which may not be the one picked in the launcher. After the game saves for a downloading friend, the launcher looks for the save folder whose `descriptor.xml` just changed. If that's another save of the same world (same seed), friends get it from then on ("The game is playing ... now"). Before, they got the picked save, an older copy that was out of date the moment it loaded, so asking for a fresh copy could never fix it.
+- **The save picker shows each save's own name** (the name typed when saving, the game's `<desc>` right after the mod list): "horror (horrorO)". Saves without one show the character name as before. A joining friend's lobby view still shows only the character name; adding the save name there needs a protocol change.
 
 ## Still to do (roadmap)
 

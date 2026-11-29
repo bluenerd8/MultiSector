@@ -68,25 +68,34 @@ final class GameInstall {
     static final class SaveInfo {
         final File folder;
         final String characterName;
+        /** The name typed when saving (the game's &lt;desc&gt;, e.g. "horrorO"), or "" if none. */
+        final String saveName;
         final String saveDate;
         final String gameVersion;
         final long sizeBytes;
         /** The MultiSector version that last saved it, or "" if it hasn't been played with MultiSector. */
         final String modVersion;
 
-        SaveInfo(File folder, String characterName, String saveDate, String gameVersion, long sizeBytes,
-                 String modVersion) {
+        SaveInfo(File folder, String characterName, String saveName, String saveDate, String gameVersion,
+                 long sizeBytes, String modVersion) {
             this.folder = folder;
             this.characterName = characterName;
+            this.saveName = saveName;
             this.saveDate = saveDate;
             this.gameVersion = gameVersion;
             this.sizeBytes = sizeBytes;
             this.modVersion = modVersion;
         }
 
+        /** "horror (horrorO)", or just "horror" when the save has no name of its own. */
+        String label() {
+            return saveName.isEmpty() || saveName.equals(characterName) ? characterName
+                    : characterName + " (" + saveName + ")";
+        }
+
         @Override
         public String toString() {
-            return characterName + "   -   saved " + saveDate + "   (" + megabytes(sizeBytes) + ")   "
+            return label() + "   -   saved " + saveDate + "   (" + megabytes(sizeBytes) + ")   "
                     + (modVersion.isEmpty() ? "not played with MultiSector yet" : "MultiSector " + modVersion);
         }
     }
@@ -118,7 +127,10 @@ final class GameInstall {
             if (files != null) for (File f : files) if (f.isFile()) size += f.length();
             Matcher mod = Pattern.compile("(?s)<id>multisector</id>.*?<versionInfo[^>]*>.*?<string>([^<]*)</string>")
                     .matcher(xml);
-            return new SaveInfo(dir, orDefault(tag(xml, "characterName"), dir.getName()),
+            // The save's own name is the <desc> right after the mod list (mod specs have <desc>s too).
+            Matcher named = Pattern.compile("</enabledMods>\\s*<desc>([^<]*)</desc>").matcher(xml);
+            String saveName = named.find() ? unescapeXml(named.group(1).trim()) : "";
+            return new SaveInfo(dir, orDefault(tag(xml, "characterName"), dir.getName()), saveName,
                     localTime(tag(xml, "saveDate")), orDefault(tag(xml, "gameVersion"), "?"), size,
                     mod.find() ? mod.group(1).trim() : "");
         } catch (IOException e) {
@@ -146,7 +158,11 @@ final class GameInstall {
     static String tag(String xml, String name) {
         Matcher m = Pattern.compile("<" + name + "(?:\\s[^>]*)?>([^<]*)</" + name + ">").matcher(xml);
         if (!m.find()) return null;
-        return m.group(1).trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+        return unescapeXml(m.group(1).trim());
+    }
+
+    private static String unescapeXml(String s) {
+        return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
                 .replace("&apos;", "'").replace("&amp;", "&");
     }
 

@@ -44,7 +44,10 @@ final class LobbyServer {
     static final int BUFFER = 4 * 1024 * 1024;
 
     private final String hostName;
-    private final GameInstall.SaveInfo save;
+    /** The save friends download: the one picked, then whichever this world's game last saved into. */
+    private volatile GameInstall.SaveInfo save;
+    /** That world's seed, read once when first needed (campaign.xml is big). */
+    private String seed;
     private final List<String> mods;
     /** Our installed mods' versions, sent so a friend can tell a different build of the same mod. */
     private volatile java.util.Map<String, String> modVersions = new java.util.HashMap<String, String>();
@@ -276,12 +279,16 @@ final class LobbyServer {
         } catch (IOException e) {
             return;
         }
+        java.util.Map<File, Long> descriptors = descriptorTimes();
         listener.log(friend + " wants to download. Asking the game for a fresh save...");
         GameLink.Result r = GameLink.requestSave(gamePort, friend);
         if (!r.saved) {
             listener.log("Sharing the last save instead: " + r.message + ".");
             return;
         }
+        // The game saves into the save it has loaded, which may not be the one picked here (the host loaded
+        // another save of this world in the game): share that one from now on.
+        if (followSavedFolder(descriptors)) before = -1;
         // The game may still be writing. Wait for the files to change, then to stop changing.
         long deadline = System.currentTimeMillis() + 30000;
         long last = before;
@@ -304,6 +311,44 @@ final class LobbyServer {
         }
         listener.log(last == before ? "The game said it saved, but the files didn't change; sharing them as they are."
                 : "The save is still changing after 30 s; sharing it as it is now.");
+    }
+
+    /** Every save folder's descriptor time, to see which one the game writes next. */
+    private java.util.Map<File, Long> descriptorTimes() {
+        java.util.Map<File, Long> out = new java.util.HashMap<File, Long>();
+        File[] dirs = save.folder.getParentFile() == null ? null : save.folder.getParentFile().listFiles();
+        if (dirs != null) for (File d : dirs) out.put(d, new File(d, "descriptor.xml").lastModified());
+        return out;
+    }
+
+    /**
+     * The save folder the game just wrote (its descriptor is newer than before
+     * the request), if it's another save of this same world: friends get that
+     * one from now on. True if it changed.
+     */
+    private boolean followSavedFolder(java.util.Map<File, Long> before) {
+        File[] dirs = save.folder.getParentFile() == null ? null : save.folder.getParentFile().listFiles();
+        if (dirs == null) return false;
+        File newest = null;
+        long newestAt = 0;
+        for (File d : dirs) {
+            long at = new File(d, "descriptor.xml").lastModified();
+            Long was = before.get(d);
+            if (at == 0 || (was != null && at <= was)) continue;
+            if (at > newestAt) {
+                newest = d;
+                newestAt = at;
+            }
+        }
+        if (newest == null || newest.equals(save.folder)) return false;
+        if (seed == null) seed = GameInstall.readSeed(save.folder);
+        if (seed.isEmpty() || !seed.equals(GameInstall.readSeed(newest))) return false;
+        GameInstall.SaveInfo next = GameInstall.readSave(newest);
+        if (next == null) return false;
+        save = next;
+        listener.log("The game is playing \"" + next.label() + "\" now (" + newest.getName()
+                + "), so friends get that save.");
+        return true;
     }
 
     private static long stamp(File[] files) {
@@ -374,6 +419,7 @@ final class LobbyServer {
 
     private ByteBuffer info(Snapshot snap) {
         java.util.Map<String, String> versions = modVersions;
+        GameInstall.SaveInfo save = this.save; // one save throughout, should the game switch saves meanwhile
         int size = Protocol.stringSize(hostName) + Protocol.stringSize(save.characterName)
                 + Protocol.stringSize(save.saveDate) + Protocol.stringSize(save.gameVersion) + 8 + 4 + 4
                 + 8 + Protocol.stringSize(snap.hash) + Protocol.stringSize(BuildInfo.VERSION) + 1 + 4;

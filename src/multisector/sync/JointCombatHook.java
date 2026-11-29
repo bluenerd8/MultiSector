@@ -1,5 +1,6 @@
 package multisector.sync;
 
+import com.fs.starfarer.api.GameState;
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.combat.BaseEveryFrameCombatPlugin;
@@ -31,6 +32,11 @@ public final class JointCombatHook extends BaseEveryFrameCombatPlugin {
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
         if (engine == null) return;
+        // The main menu's background battle: no world is open here, so a session of ours is over.
+        if (Global.getCurrentState() == GameState.TITLE) {
+            Session.get().worldClosed();
+            return;
+        }
         // A battle in the campaign (ours, or our view of a friend's): our world is still open.
         if (engine.isInCampaign() || engine.isInCampaignSim() || JointCombat.isViewing()) Session.get().gameAlive();
         if (!decided) {

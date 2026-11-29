@@ -217,6 +217,22 @@ public final class Session {
         gameAliveAt = System.nanoTime();
     }
 
+    /**
+     * The game thread: this game is at its main menu, so no world is open.
+     * Hosting stops at once (friends are told the session is over), and a
+     * friend leaves the host. The 90 s check above stays as a backstop for
+     * a main menu without its background battle.
+     */
+    public void worldClosed() {
+        State st = state;
+        if (st == State.HOSTING) {
+            notices.add("You went to the main menu, so hosting stopped and your friends were told the session ended.");
+            stopWith(generation, null, "Not connected");
+        } else if (st == State.CONNECTED || st == State.CONNECTING) {
+            stop();
+        }
+    }
+
     private static boolean onMap(FleetState st, long at, long now) {
         return st != null && now - at < ON_MAP_NANOS
                 && (st.activity == FleetState.ON_MAP || st.activity == FleetState.PAUSED);
@@ -1566,7 +1582,10 @@ public final class Session {
             while (alive(gen)) {
                 ByteBuffer msg = Frames.read(s.getInputStream());
                 if (msg == null) {
-                    endReason = "The host closed the connection.";
+                    // Closed cleanly without a goodbye: the host's game closed (quit, Alt+F4, crash). A dropped
+                    // network never closes cleanly; that times out instead, and is waited out.
+                    endReason = "The host's game closed.";
+                    if (state == State.CONNECTED) hostEnded = true;
                     break;
                 }
                 type = Protocol.readHeader(msg, null);
@@ -1623,9 +1642,17 @@ public final class Session {
             endReason = state == State.CONNECTED ? "Lost connection to the host (no response for "
                     + IDLE_TIMEOUT_MS / 1000 + " s)." : unreachableHelp();
         } catch (Exception e) {
-            endReason = state == State.CONNECTED
-                    ? "Lost connection to the host. Their game may have closed or their network dropped. (" + e.getMessage() + ")"
-                    : "Couldn't connect: " + e.getMessage();
+            String m = String.valueOf(e.getMessage());
+            if (state == State.CONNECTED && e instanceof java.net.SocketException
+                    && m.toLowerCase(java.util.Locale.ROOT).contains("reset")) {
+                // Windows resets the connections of a program that ends: the host's game closed.
+                endReason = "The host's game closed.";
+                hostEnded = true;
+            } else {
+                endReason = state == State.CONNECTED
+                        ? "Lost connection to the host. Their game may have closed or their network dropped. (" + m + ")"
+                        : "Couldn't connect: " + m;
+            }
         } finally {
             closeQuietly(s);
         }

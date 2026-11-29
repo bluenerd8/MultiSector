@@ -57,6 +57,15 @@ public final class SharedClock {
         holds.clear();
     }
 
+    /**
+     * The host loaded a save: the shared time starts again from that save's
+     * date at the next map frame, instead of the world being caught up to the
+     * time the previous load had reached. Pause, holds and fast-forward stay.
+     */
+    public synchronized void restart() {
+        started = false;
+    }
+
     public synchronized boolean isStarted() {
         return started;
     }
