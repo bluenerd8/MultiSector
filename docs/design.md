@@ -1092,6 +1092,26 @@ Found in testing on 2026-11-29: the host closed their game and friends stayed in
 
 **The save list shows the world's date** ("Mar 15, c206"), read from the descriptor's `gameDate` timestamp the way the game's own clock does (a default `GregorianCalendar`, the cycle as its year).
 
+## 42. A friend's copy saves into its own folder (0.1.33)
+
+**Found 2026-11-29:** a friend had a save called "horror4" that matched none of the host's saves. The game saves into the folder named in `campaign.xml` (`<saveDirName>`), not the one it loaded from. A downloaded copy still named the host's folder (`save_horror_8074...`). So a friend's game loaded `save_MultiSector_<host>` but saved into a new folder on their PC named after the host's save, with the host's save name. The friends' logs show it: `save_horror_8074...` (horror4), `save_horror_8125...` (horror5) and `save_horror_3387...` (horrorO), saved along with the host. Febs once loaded his own stray copy. Each one is the friend's copy of the world, under a name that looks like the host's.
+
+- **After a download** the launcher sets `<saveDirName>` to the download's own folder (`GameInstall.pointSaveAt`). It streams the file, looks only at the start of each line, and changes nothing else, byte for byte. That takes about 0.15 s for a 15 MB save. The friend's saves go back into `save_MultiSector_<host>`.
+- **The copy's save name** (`<desc>`) becomes its label ("Febs - leongd's world"), like its character name already was.
+- **A download is reused only if it hasn't been played since:** the launcher keeps campaign.xml's size and time with the save's hash. A copy the friend has saved into is downloaded again.
+- **Folders made before this** on friends' PCs (`save_horror_...` there) are left alone. They're the friend's old copies, not the host's saves, and can be deleted on the friend's PC.
+
+## 43. A new character with Nexerelin: only the character steps (0.1.33)
+
+**Found 2026-11-29:** making a new character to join showed Nexerelin's world-generation pages. Nexerelin's rules replace the game's whole new-game flow (`BeginNewGameCreation` at score 999): intro pages, "Configure the Sector?" (size, factions, random core worlds, and the rest), then the faction to join, the starting fleet, rank and assets, and a background. In a join the world is the host's, so the sector pages did nothing there. Their changes were also saved to the friend's own Nexerelin defaults (`Nex_NGCSetupData save`, `saves/common/nex_setupData`), changing their next single-player game.
+
+- **`StartOptionsDialog` with Nexerelin** starts on a trigger no rule answers (`MultiSectorJoinCreation`). It then loads Nexerelin's values as its sector step would (`NGCGetExerelinDefaults`, through `NexBridge`) and fires `ExerelinNGCStep2`, the faction step. If that fails, it falls back to the full flow. A line says the world is the host's: the faction only picks the starting ships (no commission), officers come along, operatives don't.
+- **Hidden:** back to the sector set-up (`exerelinNGCOptionsBack`), and the custom, free and dev starts. They depend on a new world's own scripts.
+- **It finishes when the background would be picked** (`nex_NGCDoneWithBackground`). Backgrounds take effect as a new world starts, and Nexerelin's finalize step (scenario, d-mod script, setup-data save) never runs.
+- **The rank's level comes along.** Lieutenant and Commander add XP to the start's character, and the game levels it up as XP is added (`CharacterStats.levelUpIfNeeded`, for any character). Nexerelin adds the story points itself. `ProfileApplier.applyCreation` used to reset to level 1; now it takes the level, XP, skill points and story points from the start's character. A vanilla start is level 1 with none, as before.
+- **Officers come along:** Nexerelin's count (`ExerelinSetupData.numStartingOfficers`, set by each rank) or the vanilla start's one. They go on ships other than the flagship, then wait in the fleet. Operatives aren't made (a friend's Nexerelin agents are removed from a copy anyway).
+- **The dialog's leftovers are removed** from the player fleet's memory: every key it added, Nexerelin's included (`$playerFaction`, `$corvusMode` and the like), as well as the `$ngc` flags.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

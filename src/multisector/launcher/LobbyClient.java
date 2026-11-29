@@ -131,8 +131,11 @@ final class LobbyClient {
             String folderName = SAVE_PREFIX + safeName(info.hostName);
             File target = new File(game.saves, folderName);
 
-            if (target.isDirectory() && info.zipHash.equals(downloadedHash(game, folderName))) {
+            // Already here, and not played since (a save of ours into it would change campaign.xml).
+            if (target.isDirectory()
+                    && (info.zipHash + "|" + GameInstall.campaignStamp(target)).equals(downloadedHash(game, folderName))) {
                 GameInstall.touchSaveDate(target);
+                rememberDownload(game, folderName, info.zipHash + "|" + GameInstall.campaignStamp(target));
                 progress.update(info.zipBytes, info.zipBytes);
                 return new Result(target, true, info.zipHash, info.zipBytes);
             }
@@ -165,11 +168,13 @@ final class LobbyClient {
             if (!partial.mkdirs()) throw new IOException("Can't create " + partial);
             unzip(data, partial);
             if (!new File(partial, "descriptor.xml").isFile()) throw new IOException("The host's save has no descriptor.xml.");
+            // Our game saves this copy back into its own folder, not into one named after the host's save.
+            GameInstall.pointSaveAt(partial, folderName);
 
             if (target.exists()) deleteFolder(target);
             moveIntoPlace(partial, target);
             GameInstall.touchSaveDate(target);
-            rememberDownload(game, folderName, info.zipHash);
+            rememberDownload(game, folderName, info.zipHash + "|" + GameInstall.campaignStamp(target));
             return new Result(target, false, info.zipHash, info.zipBytes);
         } finally {
             synchronized (sockets) {

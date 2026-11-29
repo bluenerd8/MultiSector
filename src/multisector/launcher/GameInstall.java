@@ -215,9 +215,93 @@ final class GameInstall {
         File desc = new File(saveDir, "descriptor.xml");
         String xml = new String(Files.readAllBytes(desc.toPath()), StandardCharsets.UTF_8);
         xml = replaceTag(xml, "characterName", escapeXml(label));
+        // The save's own name too (the host's "horror4" otherwise), so it can't pass for one of the host's saves.
+        xml = xml.replaceFirst("(</enabledMods>\\s*<desc>)[^<]*(</desc>)", "$1" + Matcher.quoteReplacement(escapeXml(label)) + "$2");
         if (portrait != null && !portrait.isEmpty()) xml = replaceTag(xml, "portraitName", escapeXml(portrait));
         xml = replaceTag(xml, "characterLevel", "1");
         Files.write(desc.toPath(), xml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * A downloaded copy still names the host's save folder in campaign.xml
+     * ({@code <saveDirName>save_horror_8074...</saveDirName>}), and the game
+     * saves into the folder named there, not the one it loaded from. So a
+     * friend's saves went into a folder named after the host's save, with the
+     * host's save name: a save of theirs that looks like the host's but
+     * matches none of them. This points it at the folder it's in.
+     * Streamed: campaign.xml can be 100 MB. False if it names no folder.
+     */
+    static boolean pointSaveAt(File saveDir, String folderName) throws IOException {
+        File f = new File(saveDir, "campaign.xml");
+        File tmp = new File(saveDir, "campaign.xml.multisector");
+        byte[] tag = "<saveDirName>".getBytes(StandardCharsets.US_ASCII);
+        byte[] replacement = ("<saveDirName>" + escapeXml(folderName) + "</saveDirName>").getBytes(StandardCharsets.UTF_8);
+        boolean done = false;
+        final int head = 512; // only a line's start is looked at; longer lines pass straight through
+        try (java.io.InputStream in = Files.newInputStream(f.toPath());
+             java.io.OutputStream out = new java.io.BufferedOutputStream(Files.newOutputStream(tmp.toPath()), 1 << 20)) {
+            byte[] buf = new byte[1 << 20];
+            byte[] line = new byte[head];
+            int len = 0;
+            boolean through = false;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                int from = 0; // while passing a long line through: where its unwritten part starts in buf
+                for (int i = 0; i < n; i++) {
+                    byte c = buf[i];
+                    if (through) {
+                        if (c == '\n') {
+                            out.write(buf, from, i + 1 - from);
+                            through = false;
+                        }
+                        continue;
+                    }
+                    if (c == '\n') {
+                        if (!done && startsWith(line, len, tag)) {
+                            int indent = 0;
+                            while (indent < len && (line[indent] == ' ' || line[indent] == '\t')) indent++;
+                            out.write(line, 0, indent);
+                            out.write(replacement);
+                            done = true;
+                        } else {
+                            out.write(line, 0, len);
+                        }
+                        out.write('\n');
+                        len = 0;
+                    } else if (len == head) {
+                        out.write(line, 0, len); // a long line: not ours
+                        len = 0;
+                        through = true;
+                        from = i;
+                    } else {
+                        line[len++] = c;
+                    }
+                }
+                if (through) out.write(buf, from, n - from);
+            }
+            out.write(line, 0, len);
+        }
+        if (!done) {
+            Files.delete(tmp.toPath());
+            return false;
+        }
+        Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        return true;
+    }
+
+    /** The line (leading spaces aside) starts with the tag. */
+    private static boolean startsWith(byte[] line, int len, byte[] tag) {
+        int i = 0;
+        while (i < len && (line[i] == ' ' || line[i] == '\t')) i++;
+        if (len - i < tag.length) return false;
+        for (int k = 0; k < tag.length; k++) if (line[i + k] != tag[k]) return false;
+        return true;
+    }
+
+    /** campaign.xml's size and time: changes whenever the game saves into this folder. */
+    static String campaignStamp(File saveDir) {
+        File f = new File(saveDir, "campaign.xml");
+        return f.length() + ":" + f.lastModified();
     }
 
     private static String replaceTag(String xml, String name, String value) {

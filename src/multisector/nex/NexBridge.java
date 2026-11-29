@@ -17,6 +17,8 @@ import exerelin.utilities.NexUtilsFleet;
 import org.lwjgl.util.vector.Vector2f;
 import exerelin.utilities.NexConfig;
 import org.apache.log4j.Logger;
+import com.fs.starfarer.api.campaign.InteractionDialogAPI;
+import com.fs.starfarer.api.campaign.rules.MemoryAPI;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -289,5 +291,18 @@ final class NexBridge {
             }
         }
         return n;
+    }
+
+    // ---- a joining player's new character (StartOptionsDialog)
+
+    /** Nexerelin's new-game values into the dialog's memory, as its "Configure the Sector" step does first. */
+    static void ngcDefaults(InteractionDialogAPI dialog, Map<String, MemoryAPI> memoryMap) {
+        new com.fs.starfarer.api.impl.campaign.rulecmd.newgame.NGCGetExerelinDefaults()
+                .execute("multisector_join", dialog, new ArrayList<Misc.Token>(), memoryMap);
+    }
+
+    /** How many officers the chosen start comes with (Nexerelin makes them when a new world starts). */
+    static int ngcStartingOfficers() {
+        return exerelin.campaign.ExerelinSetupData.getInstance().numStartingOfficers;
     }
 }

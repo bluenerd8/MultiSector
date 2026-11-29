@@ -19,6 +19,8 @@ import com.fs.starfarer.api.impl.campaign.ids.Ranks;
 import com.fs.starfarer.api.impl.campaign.ids.Skills;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -96,6 +98,8 @@ public final class ProfileApplier {
         public boolean merc;
         public boolean spacer;
         public boolean addOfficer;
+        /** Officers a mod's start comes with (Nexerelin's Lieutenant and Commander), or 0. */
+        public int officers;
     }
 
     /**
@@ -113,14 +117,15 @@ public final class ProfileApplier {
         person.setGender(gender);
         if (portrait != null && !portrait.isEmpty()) person.setPortraitSprite(portrait);
 
-        // A fresh level-1 captain, plus whatever skills or points the chosen start grants.
+        // A fresh captain at the chosen start's level (1, or Nexerelin's Lieutenant 3 and Commander 6), with the
+        // skills, skill points and story points it grants. The game levels the start's character up as XP is added.
         MutableCharacterStatsAPI stats = Global.getSector().getPlayerStats();
-        stats.resetSkills();
-        stats.setLevel(1);
-        stats.setXP(0);
-        stats.setPoints(0);
-        stats.setStoryPoints(0);
         MutableCharacterStatsAPI chosen = data.getPerson().getStats();
+        stats.resetSkills();
+        stats.setLevel(Math.max(1, chosen.getLevel()));
+        stats.setXP(Math.max(0, chosen.getXP()));
+        stats.setPoints(0);
+        stats.setStoryPoints(Math.max(0, chosen.getStoryPoints()));
         for (MutableCharacterStatsAPI.SkillLevelAPI s : chosen.getSkillsCopy()) {
             SkillSpecAPI spec = s.getSkill();
             if (spec == null || s.getLevel() <= 0) continue;
@@ -165,19 +170,19 @@ public final class ProfileApplier {
         }
         topUp(fleet, cargo, flags);
 
-        if (flags.addOfficer) {
-            for (FleetMemberAPI m : fd.getMembersListCopy()) {
-                if (m == flagship) continue;
-                PersonAPI officer = Global.getSector().getPlayerFaction().createRandomPerson(new Random());
-                officer.getStats().setSkillLevel(Skills.HELMSMANSHIP, 1);
-                officer.setRankId(Ranks.SPACE_LIEUTENANT);
-                officer.setPostId(Ranks.POST_OFFICER);
-                officer.setPersonality(Personalities.STEADY);
-                officer.getStats().refreshCharacterStatsEffects();
-                m.setCaptain(officer);
-                fd.addOfficer(officer);
-                break;
-            }
+        // Officers the start comes with: on ships other than the flagship while there are any, then waiting.
+        int officers = Math.max(flags.addOfficer ? 1 : 0, flags.officers);
+        List<FleetMemberAPI> free = new ArrayList<FleetMemberAPI>();
+        for (FleetMemberAPI m : fd.getMembersListCopy()) if (m != flagship) free.add(m);
+        for (int i = 0; i < officers; i++) {
+            PersonAPI officer = Global.getSector().getPlayerFaction().createRandomPerson(new Random());
+            officer.getStats().setSkillLevel(Skills.HELMSMANSHIP, 1);
+            officer.setRankId(Ranks.SPACE_LIEUTENANT);
+            officer.setPostId(Ranks.POST_OFFICER);
+            officer.setPersonality(Personalities.STEADY);
+            officer.getStats().refreshCharacterStatsEffects();
+            fd.addOfficer(officer);
+            if (i < free.size()) free.get(i).setCaptain(officer);
         }
         for (FleetMemberAPI m : fd.getMembersListCopy()) m.getRepairTracker().setCR(m.getRepairTracker().getMaxCR());
         fd.setSyncNeeded();
@@ -185,8 +190,8 @@ public final class ProfileApplier {
 
         markApplied(downloadId);
         int ships = fd.getMembersListCopy().size();
-        Global.getLogger(ProfileApplier.class).info("[MultiSector] new character \"" + n + "\": " + ships + " ships, "
-                + (int) cargo.getCredits().get() + " credits");
+        Global.getLogger(ProfileApplier.class).info("[MultiSector] new character \"" + n + "\": level " + stats.getLevel()
+                + ", " + ships + " ships, " + officers + " officers, " + (int) cargo.getCredits().get() + " credits");
         return "you're now " + n + ", with " + ships + (ships == 1 ? " ship." : " ships.");
     }
 

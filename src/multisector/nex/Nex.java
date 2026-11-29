@@ -146,4 +146,29 @@ public final class Nex {
         for (SectorEntityToken e : m.getConnectedEntities()) e.setFaction(to.getId());
         if (m.getPrimaryEntity() != null) m.getPrimaryEntity().setFaction(to.getId());
     }
+
+    // ---- a joining player's new character
+
+    /** Sets up Nexerelin's new-game values for its character steps. False if that failed (or no Nexerelin). */
+    public static boolean ngcDefaults(com.fs.starfarer.api.campaign.InteractionDialogAPI dialog,
+                                      java.util.Map<String, com.fs.starfarer.api.campaign.rules.MemoryAPI> memoryMap) {
+        if (!enabled()) return false;
+        try {
+            NexBridge.ngcDefaults(dialog, memoryMap);
+            return true;
+        } catch (Throwable t) {
+            log.warn("[MultiSector] couldn't set up Nexerelin's new-game values", t);
+            return false;
+        }
+    }
+
+    /** Officers Nexerelin's chosen start comes with, or 0. */
+    public static int ngcStartingOfficers() {
+        if (!enabled()) return 0;
+        try {
+            return Math.max(0, NexBridge.ngcStartingOfficers());
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
 }
