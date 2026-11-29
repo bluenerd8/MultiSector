@@ -119,7 +119,7 @@ public final class Homeworld {
                 s.notice("Your homeworld " + p.getName() + " is already someone's colony. Found one yourself instead.");
                 return;
             }
-            found((PlanetAPI) p);
+            found((PlanetAPI) p, (float) j.optDouble("min", MIN_SCORE));
         } catch (Exception e) {
             log.warn("[MultiSector] homeworld message failed", e);
         }
@@ -145,7 +145,7 @@ public final class Homeworld {
             s.notice(owner + " started their own faction: their homeworld is " + p.getName() + ".");
         }
         s.sendWorldEvent(new JSONObject().put("e", "homeworld").put("owner", owner).put("loc", mine.optString("loc"))
-                .put("planet", mine.optString("planet")).toString());
+                .put("planet", mine.optString("planet")).put("min", target()).toString());
     }
 
     private static JSONObject reserved() {
@@ -296,23 +296,50 @@ public final class Homeworld {
     /**
      * Brings the planet up to Nexerelin's homeworld minimum if it's short:
      * habitable, then a mild climate, then its worst hazards go, until it
-     * scores MIN_SCORE (2.2) and its hazard is at most 175%. The host's save gets the
+     * scores what the host's homeworld does (at least 2.2) and its hazard is at most 175%. The host's save gets the
      * same conditions with the colony (ColonySync sends them).
      */
-    private static void upgrade(PlanetAPI planet) {
+    /**
+     * The score a friend's homeworld is brought up to: the host's own
+     * homeworld's (Nexerelin's, else the host's biggest colony), worked out
+     * now, so it follows the host's world; never under MIN_SCORE.
+     */
+    private static float target() {
+        MarketAPI home = null;
+        try {
+            Object e = Class.forName("exerelin.campaign.SectorManager").getMethod("getHomeworld").invoke(null);
+            if (e instanceof SectorEntityToken) home = ((SectorEntityToken) e).getMarket();
+        } catch (Throwable ignored) {
+            // no Nexerelin
+        }
+        if (home == null || !home.isPlayerOwned()) {
+            home = null;
+            for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) {
+                if (!m.isPlayerOwned() || m.getMemoryWithoutUpdate().contains(ColonySync.OWNER)) continue;
+                if (home == null || m.getSize() > home.getSize()) home = m;
+            }
+        }
+        if (home == null) return MIN_SCORE;
+        float score = desirability(home, home.getStarSystem());
+        log.info("[MultiSector] the host's homeworld " + home.getName() + " scores " + score
+                + "; friends' homeworlds are brought up to " + Math.max(score, MIN_SCORE));
+        return Math.max(score, MIN_SCORE);
+    }
+
+    private static void upgrade(PlanetAPI planet, float min) {
         MarketAPI m = planet.getMarket();
         StarSystemAPI sys = planet.getStarSystem();
         java.util.List<String> changes = new java.util.ArrayList<String>();
-        if (desirability(m, sys) >= MIN_SCORE && hazard(m) <= MAX_HAZARD) return;
+        if (desirability(m, sys) >= min && hazard(m) <= MAX_HAZARD) return;
         if (!m.hasCondition(Conditions.HABITABLE)) {
             m.addCondition(Conditions.HABITABLE);
             changes.add("+habitable");
         }
-        if (desirability(m, sys) < MIN_SCORE && !m.hasCondition(Conditions.MILD_CLIMATE)) {
+        if (desirability(m, sys) < min && !m.hasCondition(Conditions.MILD_CLIMATE)) {
             m.addCondition(Conditions.MILD_CLIMATE);
             changes.add("+mild climate");
         }
-        while (desirability(m, sys) < MIN_SCORE || hazard(m) > MAX_HAZARD) {
+        while (desirability(m, sys) < min || hazard(m) > MAX_HAZARD) {
             MarketConditionAPI worst = null;
             float worstHazard = 0;
             for (MarketConditionAPI c : m.getConditions()) {
@@ -362,8 +389,8 @@ public final class Homeworld {
     // ================================================================ friend
 
     /** Our homeworld: founded the way the game founds a player's colony. */
-    private static void found(PlanetAPI planet) {
-        upgrade(planet); // before the industries, which go by what it has
+    private static void found(PlanetAPI planet, float min) {
+        upgrade(planet, min); // before the industries, which go by what it has
         MarketAPI m = planet.getMarket();
         // Nexerelin's own-faction homeworld: size 5 (NexMarketBuilder, a player HQ).
         m.setSize(5);
