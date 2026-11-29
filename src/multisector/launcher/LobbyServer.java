@@ -341,11 +341,12 @@ final class LobbyServer {
             }
         }
         if (newest == null || newest.equals(save.folder)) return false;
-        if (seed == null) seed = GameInstall.readSeed(save.folder);
-        if (seed.isEmpty() || !seed.equals(GameInstall.readSeed(newest))) return false;
+        // Any save: the host can load another world in the game, and friends get what it plays.
+        boolean otherWorld = !GameInstall.readSeed(newest).equals(seed == null ? GameInstall.readSeed(save.folder) : seed);
         GameInstall.SaveInfo next = GameInstall.readSave(newest);
         if (next == null) return false;
         save = next;
+        if (otherWorld) seed = null;
         listener.log("The game is playing \"" + next.label() + "\" now (" + newest.getName()
                 + "), so friends get that save.");
         return true;

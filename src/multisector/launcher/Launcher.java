@@ -372,8 +372,9 @@ public final class Launcher {
             return;
         }
         GameInstall.SaveInfo save = saveList.getSelectedValue();
+        if (save == null && !saveModel.isEmpty()) save = saveModel.getElementAt(0);
         if (save == null) {
-            error("Pick a save first.");
+            error("No saves yet: start a game in Starsector and save it once first.");
             return;
         }
         String name = myName();
@@ -403,7 +404,8 @@ public final class Launcher {
         saveList.setEnabled(false);
         log("Sharing \"" + save.label() + "\" (" + GameInstall.megabytes(save.sizeBytes) + ") on port "
                 + NetConfig.lobbyPort(port) + ". Friends can download it now.");
-        log("Next: Launch Starsector and load that save. If Windows asks to allow Java, tick Private AND Public.");
+        log("Next: Launch Starsector and load any save: the game hosts whatever you load, and friends get that.");
+        log("If Windows asks to allow Java, tick Private AND Public.");
     }
 
     // ================================================================ joining

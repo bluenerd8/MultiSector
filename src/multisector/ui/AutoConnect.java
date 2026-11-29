@@ -56,6 +56,8 @@ public final class AutoConnect {
             String loaded = Global.getSector().getPlayerPerson().getNameString().trim();
             sameWorld = character.replaceAll("\\s+", "").equalsIgnoreCase(loaded.replaceAll("\\s+", ""));
         }
+        // The host hosts whatever save it loads: the launcher follows it (shares the save the game plays).
+        if (mode.equals("host")) sameWorld = true;
         if (!sameWorld) {
             log.info("[MultiSector] launcher session is for world " + seed + " (\"" + character + "\"), this save is "
                     + loadedSeed + "; not connecting");

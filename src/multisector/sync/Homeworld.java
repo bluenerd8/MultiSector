@@ -185,7 +185,7 @@ public final class Homeworld {
         for (StarSystemAPI sys : Global.getSector().getStarSystems()) {
             systems++;
             if (sys.hasTag(Tags.THEME_HIDDEN) || sys.hasTag(Tags.THEME_REMNANT) || sys.hasTag(Tags.SYSTEM_CUT_OFF_FROM_HYPER)
-                    || (!allowUnsafe && sys.hasTag(Tags.THEME_UNSAFE))) {
+                    || (!allowUnsafe && sys.hasTag(Tags.THEME_UNSAFE)) || nexSkips(sys)) {
                 tagged++;
                 continue;
             }
@@ -211,7 +211,13 @@ public final class Homeworld {
                     hazard++;
                     continue;
                 }
-                float score = resources(m) - m.getHazardValue() * 100f - dist / 400f;
+                if (m.getMemoryWithoutUpdate().getBoolean("$nex_noColonize") || "ancyra".equals(p.getId())
+                        || p.isGasGiant() || p.hasTag(Tags.NOT_RANDOM_MISSION_TARGET) || inCorona(p, sys)) {
+                    colonised++;
+                    continue;
+                }
+                // Nexerelin's desirability first; nearer the core breaks ties.
+                float score = desirability(m, sys) * 100f - dist / 400f;
                 if (score > bestScore) {
                     bestScore = score;
                     best = p;
@@ -223,6 +229,102 @@ public final class Homeworld {
                 + "unsafe, " + neighbours + " with markets, " + far + " too far; " + planets + " planets, " + colonised
                 + " taken or without a market, " + hazard + " too hazardous -> " + (best == null ? "none" : best.getName()));
         return best;
+    }
+
+    /** Systems Nexerelin never puts a homeworld in. */
+    private static boolean nexSkips(StarSystemAPI sys) {
+        if (sys.hasTag(Tags.THEME_DERELICT_SURVEY_SHIP) || sys.hasTag(Tags.THEME_DERELICT_MOTHERSHIP)
+                || sys.hasTag(Tags.THEME_DERELICT_CRYOSLEEPER) || sys.hasTag("theme_plaguebearers") || sys.hasPulsar()) return true;
+        if (sys.getStar() != null && sys.getStar().getSpec().isBlackHole()) return true;
+        String n = sys.getBaseName();
+        return "Styx".equals(n) || "Ascalon".equals(n);
+    }
+
+    private static boolean inCorona(PlanetAPI p, StarSystemAPI sys) {
+        for (com.fs.starfarer.api.campaign.CampaignTerrainAPI t : sys.getTerrainCopy()) {
+            if (t.getPlugin() instanceof com.fs.starfarer.api.impl.campaign.terrain.StarCoronaTerrainPlugin
+                    && t.getPlugin().containsEntity(p)) return true;
+        }
+        return false;
+    }
+
+    /** Nexerelin's homeworld score (ExerelinProcGen.getDesirability); it wants 2 or more. */
+    static float desirability(MarketAPI m, StarSystemAPI sys) {
+        float d = 0.5f;
+        for (MarketConditionAPI c : m.getConditions()) d += desirability(c.getId());
+        if (sys != null && !sys.getEntitiesWithTag(Tags.GATE).isEmpty()) d += 1;
+        return d;
+    }
+
+    private static float desirability(String id) {
+        switch (id) {
+            case Conditions.HABITABLE: return 2;
+            case Conditions.MILD_CLIMATE: return 0.5f;
+            case Conditions.ORE_MODERATE: case Conditions.RARE_ORE_MODERATE: case Conditions.ORGANICS_COMMON: return 0.15f;
+            case Conditions.ORE_ABUNDANT: case Conditions.RARE_ORE_ABUNDANT: case Conditions.ORGANICS_ABUNDANT:
+            case Conditions.VOLATILES_TRACE: return 0.3f;
+            case Conditions.ORE_RICH: case Conditions.RARE_ORE_RICH: case Conditions.ORGANICS_PLENTIFUL:
+            case Conditions.VOLATILES_DIFFUSE: return 0.6f;
+            case Conditions.ORE_ULTRARICH: case Conditions.RARE_ORE_ULTRARICH: case Conditions.VOLATILES_ABUNDANT: return 1f;
+            case Conditions.VOLATILES_PLENTIFUL: return 1.5f;
+            case Conditions.FARMLAND_ADEQUATE: case Conditions.WATER_SURFACE: return 0.2f;
+            case Conditions.FARMLAND_RICH: return 0.35f;
+            case Conditions.FARMLAND_BOUNTIFUL: return 0.6f;
+            case Conditions.NO_ATMOSPHERE: return 0;
+            case Conditions.HIGH_GRAVITY: return -0.5f;
+        }
+        float h = hazardOf(id);
+        return h >= 0.5f ? -0.3f : h >= 0.25f ? -0.15f : 0;
+    }
+
+    private static float hazardOf(String id) {
+        com.fs.starfarer.api.impl.campaign.procgen.ConditionGenDataSpec g = (com.fs.starfarer.api.impl.campaign.procgen.ConditionGenDataSpec)
+                Global.getSettings().getSpec(com.fs.starfarer.api.impl.campaign.procgen.ConditionGenDataSpec.class, id, true);
+        return g == null ? 0 : g.getHazard();
+    }
+
+    private static float hazard(MarketAPI m) {
+        float h = 1f;
+        for (MarketConditionAPI c : m.getConditions()) h += hazardOf(c.getId());
+        return h;
+    }
+
+    /**
+     * Brings the planet up to Nexerelin's homeworld minimum if it's short:
+     * habitable, then a mild climate, then its worst hazards go, until it
+     * scores 2 and its hazard is at most 175%. The host's save gets the
+     * same conditions with the colony (ColonySync sends them).
+     */
+    private static void upgrade(PlanetAPI planet) {
+        MarketAPI m = planet.getMarket();
+        StarSystemAPI sys = planet.getStarSystem();
+        java.util.List<String> changes = new java.util.ArrayList<String>();
+        if (desirability(m, sys) >= 2 && hazard(m) <= MAX_HAZARD) return;
+        if (!m.hasCondition(Conditions.HABITABLE)) {
+            m.addCondition(Conditions.HABITABLE);
+            changes.add("+habitable");
+        }
+        if (desirability(m, sys) < 2 && !m.hasCondition(Conditions.MILD_CLIMATE)) {
+            m.addCondition(Conditions.MILD_CLIMATE);
+            changes.add("+mild climate");
+        }
+        while (desirability(m, sys) < 2 || hazard(m) > MAX_HAZARD) {
+            MarketConditionAPI worst = null;
+            float worstHazard = 0;
+            for (MarketConditionAPI c : m.getConditions()) {
+                float h = Conditions.HIGH_GRAVITY.equals(c.getId()) ? Math.max(hazardOf(c.getId()), 0.3f) : hazardOf(c.getId());
+                if (h > worstHazard) {
+                    worstHazard = h;
+                    worst = c;
+                }
+            }
+            if (worst == null) break;
+            changes.add("-" + worst.getName());
+            m.removeSpecificCondition(worst.getIdForPluginModifications());
+        }
+        m.reapplyConditions();
+        log.info("[MultiSector] homeworld " + planet.getName() + " brought up to Nexerelin's minimum: " + changes
+                + " (score " + desirability(m, sys) + ", hazard " + Math.round(hazard(m) * 100) + "%)");
     }
 
     /** Where the core worlds are: the middle of the markets' systems. */
@@ -257,6 +359,7 @@ public final class Homeworld {
 
     /** Our homeworld: founded the way the game founds a player's colony. */
     private static void found(PlanetAPI planet) {
+        upgrade(planet); // before the industries, which go by what it has
         MarketAPI m = planet.getMarket();
         // Nexerelin's own-faction homeworld: size 5 (NexMarketBuilder, a player HQ).
         m.setSize(5);
