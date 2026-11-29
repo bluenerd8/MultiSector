@@ -124,8 +124,8 @@ public class ClockSync implements EveryFrameScript {
         CampaignClockAPI c = sector.getClock();
         long local = c.getTimestamp();
         boolean map = isMapView();
-        if (map) {
-            session.markOnMap();
+        if (map || inMenu()) {
+            session.markOnMap(); // a menu counts: our fleet keeps flying there
             clock.setIdle(false, nanos); // we're back on the map: the world runs again now, not at the next report
         }
         if (!clock.isStarted()) {

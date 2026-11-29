@@ -258,8 +258,9 @@ public final class Homeworld {
     /** Our homeworld: founded the way the game founds a player's colony. */
     private static void found(PlanetAPI planet) {
         MarketAPI m = planet.getMarket();
-        m.setSize(3);
-        m.addCondition("population_3");
+        // Nexerelin's own-faction homeworld: size 5 (NexMarketBuilder, a player HQ).
+        m.setSize(5);
+        m.addCondition("population_5");
         m.setFactionId(Factions.PLAYER);
         m.setPlanetConditionMarketOnly(false);
         if (m.hasCondition(Conditions.DECIVILIZED)) {
@@ -268,15 +269,10 @@ public final class Homeworld {
         }
         m.addIndustry(Industries.POPULATION);
         m.addIndustry(Industries.SPACEPORT);
-        m.addIndustry(Industries.ORBITALSTATION); // a station to defend it, and a patrol HQ for patrols
+        // Nexerelin's player HQ: station list index 1 (orbital station, battlestation, star fortress), and a patrol HQ.
+        m.addIndustry(Industries.BATTLESTATION);
         m.addIndustry(Industries.PATROLHQ);
-        boolean farm = false, mine = false;
-        for (MarketConditionAPI c : m.getConditions()) {
-            if (c.getId().startsWith("farmland")) farm = true;
-            if (c.getId().startsWith("ore") || c.getId().startsWith("rare_ore")) mine = true;
-        }
-        if (farm) m.addIndustry(Industries.FARMING);
-        if (mine) m.addIndustry(Industries.MINING);
+        for (String id : industries(m)) m.addIndustry(id); // the planet's best two, as Nexerelin allows a homeworld
         if (!m.hasSubmarket(Submarkets.LOCAL_RESOURCES)) m.addSubmarket(Submarkets.LOCAL_RESOURCES);
         if (!m.hasSubmarket(Submarkets.SUBMARKET_STORAGE)) m.addSubmarket(Submarkets.SUBMARKET_STORAGE);
         if (!m.hasSubmarket(Submarkets.SUBMARKET_OPEN)) m.addSubmarket(Submarkets.SUBMARKET_OPEN);
@@ -296,6 +292,44 @@ public final class Homeworld {
         log.info("[MultiSector] founded our homeworld " + m.getName() + " in " + planet.getContainingLocation().getName());
         Session.get().notice("Your faction's homeworld is " + m.getName() + " in " + planet.getContainingLocation().getName()
                 + ". It's on your intel map under Colonies.");
+    }
+
+    /**
+     * Up to two productive industries for what the planet has, richest first:
+     * farming (aquaculture on water), mining, and the industry its deposit
+     * feeds (refining for ore, fuel production for volatiles, light industry
+     * for organics). High ore and no farmland: mining and refining.
+     */
+    private static java.util.List<String> industries(MarketAPI m) {
+        int farm = 0, ore = 0, rare = 0, organics = 0, volatiles = 0;
+        boolean water = false;
+        for (MarketConditionAPI c : m.getConditions()) {
+            String id = c.getId();
+            if (id.startsWith("farmland")) farm = level(id);
+            else if (id.startsWith("rare_ore")) rare = level(id);
+            else if (id.startsWith("ore")) ore = level(id);
+            else if (id.startsWith("organics")) organics = level(id);
+            else if (id.startsWith("volatiles")) volatiles = level(id);
+            else if (Conditions.WATER_SURFACE.equals(id)) water = true;
+        }
+        java.util.Map<String, Integer> want = new java.util.HashMap<String, Integer>();
+        if (farm > 0) want.put(water ? Industries.AQUACULTURE : Industries.FARMING, farm * 10);
+        int deposit = Math.max(Math.max(ore, rare), Math.max(organics, volatiles));
+        if (deposit > 0) want.put(Industries.MINING, deposit * 10 + 5);
+        if (Math.max(ore, rare) > 0) want.put(Industries.REFINING, Math.max(ore, rare) * 9);
+        if (volatiles > 0) want.put(Industries.FUELPROD, volatiles * 8);
+        if (organics > 0) want.put(Industries.LIGHTINDUSTRY, organics * 7);
+        java.util.List<String> out = new java.util.ArrayList<String>(want.keySet());
+        java.util.Collections.sort(out, (x, y) -> want.get(y) - want.get(x));
+        return out.size() > 2 ? out.subList(0, 2) : out;
+    }
+
+    /** How rich a resource condition is: 1 (sparse, poor, trace) to 4 (ultrarich, bountiful, plentiful). */
+    private static int level(String id) {
+        if (id.endsWith("ultrarich") || id.endsWith("bountiful") || id.endsWith("plentiful")) return 4;
+        if (id.endsWith("rich")) return 3;
+        if (id.endsWith("moderate") || id.endsWith("adequate") || id.endsWith("abundant") || id.endsWith("diverse")) return 2;
+        return 1;
     }
 
     private static String me(Session s) {

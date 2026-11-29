@@ -235,7 +235,8 @@ public final class Session {
 
     private static boolean onMap(FleetState st, long at, long now) {
         return st != null && now - at < ON_MAP_NANOS
-                && (st.activity == FleetState.ON_MAP || st.activity == FleetState.PAUSED);
+                && (st.activity == FleetState.ON_MAP || st.activity == FleetState.PAUSED
+                || st.activity == FleetState.MENU); // fleets keep flying in menus (keepMovingInMenus): not idle
     }
 
     private volatile long onMapAt;
@@ -1383,7 +1384,9 @@ public final class Session {
             // Nobody on the map (everyone in a battle, dialog or menu): the world waits. Checked here, not in the
             // game, because the campaign doesn't run during battles. A host whose world has closed doesn't count.
             clock.setIdle(holdWhileBusy && clock.isStarted() && !anyoneOnMap(tick), tick);
-            if (gameAliveAt != 0 && tick - gameAliveAt > HOST_GONE_NANOS) {
+            // Off since 0.1.38: a tabbed-out game runs no frames either, so this ended sessions. The main menu ends
+            // it at once (worldClosed), and friends see the connection close when the game quits.
+            if (false && gameAliveAt != 0 && tick - gameAliveAt > HOST_GONE_NANOS) {
                 // Our world closed (back at the main menu, say): stop hosting, so friends are told the session is
                 // over and nobody can join a session with no world behind it. Loading the world again hosts again.
                 notices.add("Your world closed, so you stopped hosting. Load it again to host.");

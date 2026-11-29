@@ -1126,7 +1126,7 @@ In a real new game, Nexerelin's "Own faction" start gives the player a homeworld
   - **Score:** resources (farmland +25, rare ore +20, ore +15, organics and volatiles +10, habitable +20, ruins +5), minus hazard × 100, minus distance / 400.
 - **Fix (0.1.36): no planet was ever found** in the test ("no planet free for FABLE's homeworld"). Every rule had to hold at once. Now the search is tried strictest first, then looser. (1) As above. (2) Neighbours allowed. (3) Within 45,000 units, hazard at most 250%, "unsafe" systems allowed. Hidden, Remnant and cut-off systems are never used. Each try logs its counts ("homeworld search (...): N systems, ... too far; M planets, ... too hazardous -> <planet>"), so it shows which rule ruled things out.
 - **The friend's game founds it** as the game founds a player's colony:
-  - **Population:** size 3, Population and Infrastructure, a spaceport, an orbital station and a patrol HQ (from 0.1.37), and farming or mining where the planet has farmland or ore.
+  - **Population:** size 5 from 0.1.38 (size 3 before), as Nexerelin's own-faction homeworld (`NexMarketBuilder`: player HQ size 5, a patrol HQ, station list index 1, which is a battlestation, at most 2 productive industries). Population and Infrastructure, a spaceport, a battlestation (an orbital station in 0.1.37) and a patrol HQ (from 0.1.37), and, from 0.1.38, up to two productive industries for the planet's resources, richest first: farming (aquaculture on water), mining, then what the deposit feeds (refining for ore, fuel production for volatiles, light industry for organics). High ore and no farmland gives mining and refining.
   - **Markets:** local resources, storage (open) and the open market, with the player as administrator.
   - **Survey and system:** the planet fully surveyed and its system marked visited.
   - **Then** `ListenerUtil.reportPlayerColonizedPlanet` runs. `ColonySync` tags the colony as theirs and carries it to the host's save and to every game, as with any colony they found (sections 33 and 34).
@@ -1154,6 +1154,11 @@ Before, a joining player's new character started wherever the host's fleet was i
 - **Saves from before 0.1.37** have no save id, and are judged as before.
 
 **Unchanged:** the host leaving (main menu, or the game closing) still ends the session for friends (section 40). The launcher then waits for the host and downloads their world, and the friend clicks Continue.
+
+## 47. Tabbed out, and menus (0.1.38)
+
+- **Tabbing out ended the host's session.** A game that isn't focused runs no frames, so the 90-second "no world frame" check stopped hosting. That check is off now. The main menu ends a session at once (`worldClosed`), and friends see the connection close when the host's game quits.
+- **Opening a tab mid-flight froze your fleet after a moment.** The world waited while nobody was on the map (`holdWhileEveryoneBusy`), and a menu didn't count as on the map, though fleets keep flying in menus. Now a menu (`FleetState.MENU`, and the host's own `ClockSync.inMenu`) counts as on the map. Dialogs and battles still hold the world.
 
 ## Still to do (roadmap)
 
