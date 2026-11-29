@@ -88,6 +88,9 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             if (holder >= 0) return pick(new Busy(holder, name, fleet.getName()));
             return pick(new Note(name + " is dealing with this fleet right now. Try again once they're done."));
         }
+        // One of the host's Nexerelin war fleets, shown here wherever the host is: the host's to hand over.
+        int war = WarFleets.handleOf(fleet);
+        if (war >= 0) return pick(new Ask(Session.hostId(), war, fleet));
         if (!mem.getBoolean(NpcSync.MIRROR_FLAG) && !mem.getBoolean(NpcSync.DRIVEN_FLAG)) return null;
         int handle = NpcSync.handleOf(fleet);
         int owner = NpcSync.followedOwner();

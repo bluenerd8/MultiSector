@@ -101,6 +101,7 @@ public final class NexSync implements EveryFrameScript {
         misses.clear();
         asked.clear();
         mirrors.clear();
+        NexMarkets.forget();
     }
 
     public void advance(float amount) {
@@ -113,6 +114,13 @@ public final class NexSync implements EveryFrameScript {
             Nex.followHost(follow);
             if (!follow) endMirrors();
         }
+        if (follow) {
+            try {
+                NexMarkets.check(s, false); // what we did to NPC markets goes up to the host
+            } catch (RuntimeException e) {
+                log.warn("[MultiSector] couldn't check what we did to NPC markets", e);
+            }
+        }
         if (!hosting) return;
         long now = System.nanoTime();
         try {
@@ -120,6 +128,7 @@ public final class NexSync implements EveryFrameScript {
                 nextOwners = now + OWNERS_NANOS;
                 sendOwners(s, now);
             }
+            NexMarkets.hostFrame(s, now); // NPC markets' unrest, industries and disruption
             if (now - nextIntel >= 0) {
                 nextIntel = now + INTEL_NANOS;
                 sendNews(s, now);
@@ -131,7 +140,8 @@ public final class NexSync implements EveryFrameScript {
 
     static boolean handles(JSONObject j) {
         String e = j.optString("e");
-        return "nexowners".equals(e) || "nexask".equals(e) || "nexmarket".equals(e) || "nexintel".equals(e);
+        return "nexowners".equals(e) || "nexask".equals(e) || "nexmarket".equals(e) || "nexintel".equals(e)
+                || NexMarkets.handles(e);
     }
 
     static void apply(JSONObject j) {
@@ -141,6 +151,11 @@ public final class NexSync implements EveryFrameScript {
         try {
             if ("nexask".equals(e)) {
                 if (hosting) answer(s, j);
+                return;
+            }
+            if (NexMarkets.handles(e)) {
+                // A friend's hit is the host's to take in; the host's state is followed only if we follow its Nexerelin.
+                if (hosting || MultiSectorConfig.isNexerelinFromHost()) NexMarkets.apply(s, j);
                 return;
             }
             if (hosting || !MultiSectorConfig.isNexerelinFromHost()) return; // the host's to say; and only if we follow it
@@ -155,7 +170,7 @@ public final class NexSync implements EveryFrameScript {
     // ================================================================ which markets, whose
 
     /** An NPC faction's market everyone has: not a player's colony, not hidden (bases are each game's own for now). */
-    private static boolean shared(MarketAPI m) {
+    static boolean shared(MarketAPI m) {
         if (m == null || m.isPlanetConditionMarketOnly() || !m.isInEconomy() || m.isHidden()) return false;
         if (m.isPlayerOwned() || Factions.PLAYER.equals(m.getFactionId()) || ColonySync.isPlayersFaction(m.getFactionId())) return false;
         if (m.getMemoryWithoutUpdate().contains(ColonySync.OWNER)) return false;
@@ -163,12 +178,12 @@ public final class NexSync implements EveryFrameScript {
         return p != null && p.getContainingLocation() != null && p.getId() != null;
     }
 
-    private static String key(MarketAPI m) {
+    static String key(MarketAPI m) {
         SectorEntityToken p = m.getPrimaryEntity();
         return FleetSync.locationId(p.getContainingLocation()) + "|" + p.getId();
     }
 
-    private static SectorEntityToken entityOf(String key) {
+    static SectorEntityToken entityOf(String key) {
         int bar = key.lastIndexOf('|');
         if (bar < 0) return null;
         LocationAPI loc = FleetSync.findLocation(key.substring(0, bar));
@@ -191,6 +206,7 @@ public final class NexSync implements EveryFrameScript {
 
     /** Friend: markets as the host has them. */
     private static void owners(Session s, JSONObject j) throws Exception {
+        NexMarkets.check(s, true); // a raid or bombardment of ours goes up before the host's sizes are laid over it
         JSONObject list = j.getJSONObject("m");
         SectorEntityToken talking = NpcSync.dialogTarget();
         List<String> want = new ArrayList<String>();
@@ -207,7 +223,8 @@ public final class NexSync implements EveryFrameScript {
             if (entity == null || to == null) continue; // a place or faction this game doesn't have
             MarketAPI m = entity.getMarket();
             if (m == null || m.isPlanetConditionMarketOnly() || !m.isInEconomy()) {
-                if (entity instanceof PlanetAPI && !asked.contains(key)) want.add(key); // founded on the host's game
+                // Founded on the host's game; unless we ruined it ourselves and the host is about to follow.
+                if (entity instanceof PlanetAPI && !asked.contains(key) && !NexMarkets.ruinedHere(key)) want.add(key);
                 continue;
             }
             if (talking != null && talking.getMarket() == m) continue; // never under someone docked there; next time
@@ -223,11 +240,15 @@ public final class NexSync implements EveryFrameScript {
             if (!to.getId().equals(m.getFactionId())) {
                 FactionAPI from = m.getFaction();
                 Nex.transfer(m, to, true);
+                NexMarkets.rebase(key, m); // the capture's unrest and the like are the host's, already counted there
                 log.info("[MultiSector] " + m.getName() + " is " + to.getDisplayName() + "'s now, as on the host's game (was "
                         + from.getDisplayName() + "'s)");
                 s.notice(m.getName() + " changed hands on the host's world: " + to.getDisplayNameWithArticle() + " holds it now.");
             }
-            if (size > 0 && size != m.getSize() && size <= 10) setSize(m, size);
+            if (size > 0 && size != m.getSize() && size <= 10 && !NexMarkets.pending(key)) {
+                setSize(m, size);
+                NexMarkets.sawSize(key, size);
+            }
         }
         // Gone from the host's world (ruined, or abandoned there): gone here too, once it's missing twice in a row.
         for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) {
@@ -243,6 +264,7 @@ public final class NexSync implements EveryFrameScript {
             misses.remove(key);
             log.info("[MultiSector] " + m.getName() + " is gone from the host's world; ruined here too");
             s.notice(m.getName() + " fell on the host's world.");
+            NexMarkets.gone(key); // the host's doing, not ours: nothing to send back
             DecivTracker.decivilize(m, false, false);
         }
         if (!want.isEmpty()) {
@@ -251,7 +273,7 @@ public final class NexSync implements EveryFrameScript {
         }
     }
 
-    private static void setSize(MarketAPI m, int size) {
+    static void setSize(MarketAPI m, int size) {
         for (MarketConditionAPI c : new ArrayList<MarketConditionAPI>(m.getConditions())) {
             if (c.getId().startsWith("population_")) m.removeSpecificCondition(c.getIdForPluginModifications());
         }

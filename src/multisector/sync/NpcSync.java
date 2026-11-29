@@ -19,6 +19,7 @@ import multisector.net.FleetState;
 import multisector.net.NpcInfo;
 import multisector.net.NpcState;
 import multisector.net.Session;
+import multisector.nex.Nex;
 import multisector.ui.MultiSectorConfig;
 import org.apache.log4j.Logger;
 import org.lwjgl.util.vector.Vector2f;
@@ -191,10 +192,12 @@ public class NpcSync implements EveryFrameScript {
                 stopWorldMoving();
                 FleetLocks.releaseHolds();
                 MissionTargets.stop(s);
+                WarFleets.stop();
                 return;
             }
             int me = s.getMyId();
-            FleetLocks.handleMessages(s, byHandle, s.playerName(me));
+            // The host also answers for Nexerelin's war fleets near friends, wherever the host is.
+            FleetLocks.handleMessages(s, WarFleets.withWar(byHandle), s.playerName(me));
             PlayerAggro.report(s); // our standing, so other players' fleets know whether to chase us
             PlayerAggro.playerFrame(); // one of theirs caught us: the encounter opens here
             int owner = s.ownerOf(me);
@@ -208,6 +211,7 @@ public class NpcSync implements EveryFrameScript {
                 follow(s, owner);
             }
             MissionTargets.frame(s); // our own mission targets where someone else's world is shown, and theirs
+            WarFleets.frame(s); // the host's Nexerelin invasions and raids, near every player
         } catch (RuntimeException e) {
             log.warn("[MultiSector] NPC fleet sync failed this frame", e);
         }
@@ -219,6 +223,7 @@ public class NpcSync implements EveryFrameScript {
         if (s == null) return;
         s.releaseAll();
         MissionTargets.releaseForSave(); // other players' mission targets are shown, never saved
+        WarFleets.releaseForSave(); // nor the host's war fleets, and no route stays forced
         PlayerAggro.stopAll(); // no fleet saved mid-chase with its AI off
         s.stopWorldMoving(); // our own fleet must not be saved as "ignored by other fleets"
         FleetLocks.beforeSave();
@@ -255,6 +260,7 @@ public class NpcSync implements EveryFrameScript {
         FleetLocks.forget();
         MarketSync.forget();
         MissionTargets.forget();
+        WarFleets.forget();
     }
 
     // ================================================================ owner
@@ -675,8 +681,11 @@ public class NpcSync implements EveryFrameScript {
             FleetState.Received os = s.getRemoteFleets().get(owner);
             if (os != null) ownerAt = new Vector2f(os.state.x, os.state.y);
         }
+        boolean hostingWar = s.getState() == Session.State.HOSTING && MultiSectorConfig.isNexerelinFromHost();
         for (CampaignFleetAPI f : new ArrayList<CampaignFleetAPI>(here.getFleets())) {
             if (ours.contains(f) || !isNpc(f) || f.getMemoryWithoutUpdate().getBoolean(DRIVEN_FLAG)) continue;
+            // The host's Nexerelin war fleets are everyone's world (WarFleets shows them to the others): never hidden.
+            if (hostingWar && Nex.isWarFleet(f)) continue;
             Hidden h = hidden.get(f);
             // A target of one of our missions (bar, contact, story) is spawned by our game alone: hiding it
             // because the owner's world doesn't have it would leave the mission with nothing to find.

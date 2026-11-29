@@ -300,10 +300,14 @@ public final class FleetLocks {
     /** No longer the owner there (or the session ended): let go of everything we hold. */
     static void releaseHolds() {
         if (holds.isEmpty()) return;
-        for (Hold h : holds.values()) {
+        for (Iterator<Map.Entry<Integer, Hold>> it = holds.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Integer, Hold> e = it.next();
+            // The host's Nexerelin war fleets aren't tied to where we are (WarFleets): a friend keeps those.
+            if (WarFleets.isWarHandle(e.getKey()) && Session.get().getState() == Session.State.HOSTING) continue;
+            Hold h = e.getValue();
             if (h.fleet.getContainingLocation() != null) unfreeze(h);
+            it.remove();
         }
-        holds.clear();
     }
 
     /** A held fleet's tooltip text. */
@@ -366,6 +370,12 @@ public final class FleetLocks {
             removed++;
         }
         log.info("[MultiSector] " + by + "'s battle with " + f.getName() + ": " + removed + " ships lost");
+        // A Nexerelin war fleet: its operation counts what's gone, as it would after a battle on our game.
+        if (removed > 0 && multisector.nex.Nex.isWarFleet(f)) {
+            data.setSyncNeeded();
+            f.forceSync();
+            multisector.nex.Nex.warLosses(f);
+        }
         if (data.getNumMembers() == 0) {
             // OTHER, not DESTROYED_BY_BATTLE: listeners such as bounties expect real battle data with that one.
             f.despawn(FleetDespawnReason.OTHER, null);

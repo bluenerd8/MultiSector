@@ -146,6 +146,8 @@ public final class Social implements EveryFrameScript {
                     s.sendSocialTo(m.from, new JSONObject().put("k", "mods").put("m", ourMods()).toString());
                 } else if ("mods".equals(k)) {
                     compareMods(j.optJSONObject("m"));
+                } else if ("wf".equals(k)) {
+                    if (engine == null) WarFleets.received(s, m.from, j); // the host's Nexerelin war fleets near us
                 } else if ("mt".equals(k)) {
                     if (engine == null) MissionTargets.received(m.from, m.fromName, j); // their mission targets here
                 } else if ("wb".equals(k) || "wback".equals(k)) {

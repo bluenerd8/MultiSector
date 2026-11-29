@@ -107,9 +107,15 @@ function Invoke-Build([switch]$Bump) {
     $sources | ForEach-Object { '"' + ($_ -replace '\\', '/') + '"' } | Set-Content -Encoding ascii $argFile
 
     Write-Host "Compiling $($sources.Count) source files..."
+    # Warnings go to stderr. With "Stop", Windows PowerShell turns the first one into an error when the output is
+    # redirected (Nexerelin's Kotlin classes always warn about kotlin.Metadata), so only javac's exit code decides.
+    $oldPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     & (Join-Path $jdkBin "javac.exe") --release 17 -encoding UTF-8 -Xlint:all,-options `
         -cp ($libs -join ";") -d $classes "@$argFile"
-    if ($LASTEXITCODE -ne 0) { throw "javac failed" }
+    $javacExit = $LASTEXITCODE
+    $ErrorActionPreference = $oldPref
+    if ($javacExit -ne 0) { throw "javac failed" }
 
     $jarDir = Join-Path $modDir "jars"
     New-Item -ItemType Directory -Force $jarDir | Out-Null

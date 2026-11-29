@@ -40,6 +40,86 @@ public final class Nex {
         }
     }
 
+    // ---- war fleets (phase 2): Nexerelin's invasions, raids and the like, shown and fought everywhere
+
+    private static boolean warBroken;
+
+    private static void warFailed(String what, Throwable t) {
+        if (!warBroken) log.warn("[MultiSector] Nexerelin's war fleets: couldn't " + what + "; not trying again", t);
+        warBroken = true;
+    }
+
+    /** Host: war routes near a friend become real fleets now, and stay while they're near. */
+    public static void forceWarNear(java.util.List<org.lwjgl.util.vector.Vector2f> friends, float nearLy, float farLy) {
+        if (!enabled() || warBroken) return;
+        try {
+            NexBridge.forceNear(friends, nearLy, farLy);
+        } catch (Throwable t) {
+            warFailed("spawn them near friends", t);
+        }
+    }
+
+    /** Before a save or when the session ends: no route stays forced by us. */
+    public static void unforceWar() {
+        if (!enabled()) return;
+        try {
+            NexBridge.unforceAll();
+        } catch (Throwable t) {
+            log.warn("[MultiSector] couldn't hand Nexerelin's war routes back", t);
+        }
+    }
+
+    /** Host: the war fleets out right now. */
+    public static java.util.List<com.fs.starfarer.api.campaign.CampaignFleetAPI> warFleets() {
+        if (!enabled() || warBroken) return java.util.Collections.emptyList();
+        try {
+            return NexBridge.warFleets();
+        } catch (Throwable t) {
+            warFailed("list them", t);
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    public static boolean isWarFleet(com.fs.starfarer.api.campaign.CampaignFleetAPI f) {
+        if (!enabled() || warBroken) return false;
+        try {
+            return NexBridge.isWarFleet(f);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Host: a friend's battle took ships from this war fleet; its operation's strength follows. */
+    public static void warLosses(com.fs.starfarer.api.campaign.CampaignFleetAPI f) {
+        if (!enabled()) return;
+        try {
+            NexBridge.noteLosses(f);
+        } catch (Throwable t) {
+            log.warn("[MultiSector] couldn't tell Nexerelin what " + f.getName() + " lost", t);
+        }
+    }
+
+    /** Friend following the host's Nexerelin: the copy's own war operations hold still. */
+    public static int pauseLocalWar() {
+        if (!enabled() || warBroken) return 0;
+        try {
+            return NexBridge.pauseLocal();
+        } catch (Throwable t) {
+            warFailed("pause this copy's own", t);
+            return 0;
+        }
+    }
+
+    /** Friend: one of our own agents just worked at this market. */
+    public static boolean ourAgentActedAt(MarketAPI m) {
+        if (!enabled()) return false;
+        try {
+            return NexBridge.agentActedAt(m);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** A friend's fresh copy: the host's Nexerelin agents and their operations go. Returns how many agents. */
     public static int dropHostAgents() {
         if (!enabled()) return 0;

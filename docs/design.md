@@ -1017,6 +1017,51 @@ For the next test, logged on every game:
 - **On each fresh copy:** every economy listener left after the cleanup. Another mod's deal that pays or charges would show up there.
 - **At each month's end** (`HostLeftovers.MonthEnd`): the income report's top lines and their parts. That's the report just paid, or about to be, whichever ran first.
 
+## 39. Nexerelin phase 2: war fleets everywhere, NPC markets from the host, friends' hits go up
+
+### War fleets near every player (`WarFleets`, `NexBridge`)
+
+**The problem.** The game makes a route's fleets real only within 1.6 ly of its own player (`RouteManager.shouldSpawn`), and abstract everywhere else. Nexerelin's operations are routes whose spawner is the operation's intel (`OffensiveFleetIntel`): invasions (counter and respawn too), raids (base strikes and Remnant raids too), sat bombs, colony expeditions and defence fleets. Since phase 1 only the host's Nexerelin runs them. So for a friend far from the host there was nothing to see or stop, and their colony could fall to an invasion that was never there to fight.
+
+**The host makes them real near friends.** Nexerelin replaces the game's route manager with its own (`NexRouteManager`, routes as `NexRouteData`), and that has a force-spawn switch.
+- **Near a friend:** once a second, any war route within `NEAR_LY` (1.6 ly) of a friend's fleet (their puppet on the host's game) is set `forceSpawn`. Its fleet is spawned on the route manager's next pass, as it would be near the host, and its "days since seen" are kept at 0.
+- **Letting go:** beyond `FAR_LY` (2.5 ly) of every friend, it's Nexerelin's again, and the fleet's own no-despawn setting is put back. Before every save, and when the session ends, every forced route is handed back.
+- **Nothing to force:** in a game whose route manager isn't Nexerelin's yet (new, not reloaded), it logs that once and does nothing.
+
+**The host shows them** (`{"k":"wf","l":[{h,loc,x,y,vx,vy,fa,st,b,[d]}]}`, social channel, 4 times a second). The list holds every war fleet in a place with a friend: anywhere in the same system, or within `NpcSync.PUB_RADIUS` of them in hyperspace. Each has its position, what it's doing, and its exact ships (`FleetLocks.exactCopy`) every 5 s or when they change. Handles start at 1,000,000 (`HANDLE_BASE`), apart from `NpcSync`'s. When the host follows a friend's world, its own war fleets there are never hidden, since they're everyone's world.
+
+**A friend shows a stand-in** (mirror flag, its handle, AI off, ignoring and ignored by other fleets), steered like a mission target's. This is skipped when they follow the host's world in that place: there it's one of the host's fleets, shown the usual way. A stand-in nobody has sent for 3 s goes.
+
+**Fighting one.** Clicking it asks the host (`NpcInteractionGuard`, `FleetLocks.request(host, handle)`). The host answers from `NpcSync`'s lock table plus its war fleets (`WarFleets.withWar`), wherever the host is.
+- **While a friend holds it:** the host's fleet is frozen. The hold survives the host following someone else's world (`releaseHolds` skips war handles), and `ownerFrame` keeps it frozen.
+- **The fight** is on the friend's PC, as with any shared fleet.
+- **When their dialog ends**, they report the ships lost (`followerFrame`, now also run while they own their system). The host takes them off the real fleet.
+- **The operation is told** (`NexBridge.noteLosses`; the route is found through `NexRouteManager.getFleetToRoute`, because only invasions tag their fleets with `$nex_routeData`): its route's damage becomes the share of its starting strength gone, the way `NexRouteManager.reportBattleOccurred` counts a battle. Nexerelin's own strength checks then follow, so a beaten invasion arrives weaker. A fleet with nothing left is despawned (`OTHER`), and its route goes with it.
+
+**A friend's copy's own war operations**, under way when it was downloaded, are the host's. Every 2 s while connected, their routes are delayed a day (`setDelay`), so they don't move on. Any fleet of theirs that's out is taken in (`despawnRoute`), unless it's in a battle or a dialog. After disconnecting they carry on a day later. `RaidIntel.shouldCancelRouteAfterDelayCheck` is false, so the delay never cancels them.
+
+**Not yet:**
+- **A war fleet already in a battle on the host's game** (besieging a station, fighting a patrol) can't be claimed. The friend is told it's in a battle.
+- **Stand-ins don't come after the friend.** The friend goes to them.
+- **On the host's game, a war fleet doesn't meet a friend's puppet,** because NPCs ignore puppets.
+
+### NPC markets as the host has them, and what a friend does to them (`NexMarkets`)
+
+- **The host** sends each NPC market (the same ones as the owners, `NexSync.shared`) every 10 s when changed, and once a minute: `{"e":"nexstate","m":{key:{u,i:[ids],d:{id:days}}}}`. That's its recent unrest (`RecentUnrest`), its industries, and how many days each disrupted industry has left.
+- **A friend** following the host's Nexerelin matches theirs: industries added or removed (never the population), disruption set, unrest set. This never happens at the market they're docked at.
+- **What the friend did themselves goes up** (`{"e":"nexhit",key,by,u,s,d,deciv}`). A raid, a bombardment or one of their agents' operations shows as more unrest, longer disruption (beyond what the host's state allows for as it runs down, plus 1.5 days), a smaller market, or a ruined one.
+  - **It only counts as the friend's** if they were at that market in the last minute (`visited`, from the dialog target), or their own Nexerelin agent just worked there (a `CovertActionIntel` of theirs ending or ended there).
+  - **Anything else** is that copy's own roll of the dice, and the host's state replaces it.
+  - **It's checked** every 2 s, and right before the host's state or owners are laid over the friend's world.
+  - **The host takes it in:** it adds the unrest ("Unrest caused by X"), lengthens the disruption, shrinks the market or ruins it, then sends its state at once.
+  - **Until the host's state for that market changes (or 20 s pass),** the friend leaves it as it is, and the owners' size isn't laid over it.
+  - **A market the friend ruined** isn't asked for again as "founded on the host's game".
+  - **A market that changes hands** on the friend's game because the host's owners say so gets its baseline reset (`rebase`). The capture's own unrest is the host's, already counted there.
+- **Not yet:**
+  - A rebellion a friend's agent starts.
+  - A friend's raid's effect on the market's stocks (shared markets carry stock separately).
+  - Bases (hidden markets) and players' colonies (`ColonySync`'s) are left out, as for owners.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
@@ -1029,11 +1074,19 @@ Kept here so they aren't lost between test rounds:
   4. **Passing a contract:** the owner's game sends the mission's record to another player, whose game rebuilds it, and the owner's ends.
 
 - **NPC factions' own activity:** Nexerelin's part is the host's from 0.1.18 (phase 1, section 35). Still each game's own: the vanilla game's raids and expeditions, pirate and Pathers bases, inspections, and commodity events.
-- **Nexerelin phase 2:**
-  - invasion and raid fleets shown on every game wherever they are, and fightable by anyone (the fleet-hold protocol), so a colony can be defended away from the host;
-  - NPC markets' state from the host (disruption, unrest, buildings);
-  - what a friend does going up to the host: their agents' effects on markets.
-- **Nexerelin phase 3:**
+- **Nexerelin phase 2: built, not yet tested** (section 39). All three parts are in: war fleets near every player and fightable by anyone, NPC markets' state from the host, and a friend's raids, bombardments and agents going up to it.
+  - **Left over:**
+    - claiming a war fleet that's already in a battle on the host's game;
+    - stand-ins coming after a friend;
+    - rebellions a friend's agent starts;
+    - raids' effect on stocks.
+  - **Test:**
+    1. With the host far away, a friend goes near a Nexerelin invasion. The host's log says "showing <fleet> (Nexerelin) to the players near it", and the friend's says "showing the host's war fleet".
+    2. The friend fights it. The host's log has "<friend>'s battle with <fleet>: N ships lost" and "<fleet>'s operation is at N% strength after a player's battle".
+    3. Beating every fleet makes the invasion fail on the host's intel, and on the friend's mirror of it.
+    4. A friend raids an NPC market. Their log says "we hit <market> ...", and the host's says "<friend> hit <market> on their game". Then every game shows the market's disruption.
+    5. A pirate raid on a friend's own copy is *not* sent up.
+- **Nexerelin phase 3 (on hold):**
   - Nexerelin diplomacy for players' factions run on the host, each change sent to the owner (a setting);
   - alliances with players;
   - friends sending marines to Nexerelin's ground battles.
