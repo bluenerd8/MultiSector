@@ -51,7 +51,9 @@ public final class Homeworld {
     private static final long ASK_NANOS = 10_000_000_000L;
     private static final float MAX_HAZARD = 1.75f;
     /** A friend's homeworld scores at least this (Nexerelin wants 2). */
-    private static final float MIN_SCORE = 2.2f;
+    private static final float MIN_SCORE = 3f;
+    /** A friend's homeworld's hazard is brought down to this first. */
+    private static final float GOOD_HAZARD = 1.25f;
     /** Nexerelin gives a system with a gate +1; not for friends' homeworlds. */
     private static final float GATE_BONUS = 0f;
     /** Farther than this from the core (hyperspace units) isn't "the usual areas". */
@@ -294,15 +296,9 @@ public final class Homeworld {
     }
 
     /**
-     * Brings the planet up to Nexerelin's homeworld minimum if it's short:
-     * habitable, then a mild climate, then its worst hazards go, until it
-     * scores what the host's homeworld does (at least 2.2) and its hazard is at most 175%. The host's save gets the
-     * same conditions with the colony (ColonySync sends them).
-     */
-    /**
      * The score a friend's homeworld is brought up to: the host's own
      * homeworld's (Nexerelin's, else the host's biggest colony), worked out
-     * now, so it follows the host's world; never under MIN_SCORE.
+     * now, so it follows the host's world; never under MIN_SCORE (3).
      */
     private static float target() {
         MarketAPI home = null;
@@ -326,36 +322,79 @@ public final class Homeworld {
         return Math.max(score, MIN_SCORE);
     }
 
+    /**
+     * Brings a friend's homeworld up to standard, hazard first:
+     * <ol>
+     * <li>its worst hazards are eased, one at a time, toward 125% (GOOD_HAZARD),
+     * stopping as soon as it scores the target;</li>
+     * <li>then, if it still scores under the target (the host's homeworld, at
+     * least 3): habitable, then a mild climate, then more hazards go.</li>
+     * </ol>
+     * A condition with a milder step is eased to it (extreme cold to cold)
+     * rather than taken off. Deposits and water are never touched. The
+     * host's save gets the same conditions with the colony (ColonySync).
+     */
     private static void upgrade(PlanetAPI planet, float min) {
         MarketAPI m = planet.getMarket();
         StarSystemAPI sys = planet.getStarSystem();
         java.util.List<String> changes = new java.util.ArrayList<String>();
-        if (desirability(m, sys) >= min && hazard(m) <= MAX_HAZARD) return;
-        if (!m.hasCondition(Conditions.HABITABLE)) {
+        float before = desirability(m, sys), hazardBefore = hazard(m);
+        // Step 1: ease its hazards toward 125%, stopping as soon as it scores the target (never over 175%).
+        while ((hazard(m) > MAX_HAZARD || (hazard(m) > GOOD_HAZARD && desirability(m, sys) < min - 0.001f))
+                && removeWorstHazard(m, changes)) {
+            // eased one
+        }
+        if (desirability(m, sys) < min - 0.001f && !m.hasCondition(Conditions.HABITABLE)) {
             m.addCondition(Conditions.HABITABLE);
             changes.add("+habitable");
         }
-        if (desirability(m, sys) < min && !m.hasCondition(Conditions.MILD_CLIMATE)) {
+        if (desirability(m, sys) < min - 0.001f && !m.hasCondition(Conditions.MILD_CLIMATE)) {
             m.addCondition(Conditions.MILD_CLIMATE);
             changes.add("+mild climate");
         }
-        while (desirability(m, sys) < min || hazard(m) > MAX_HAZARD) {
-            MarketConditionAPI worst = null;
-            float worstHazard = 0;
-            for (MarketConditionAPI c : m.getConditions()) {
-                float h = Conditions.HIGH_GRAVITY.equals(c.getId()) ? Math.max(hazardOf(c.getId()), 0.3f) : hazardOf(c.getId());
-                if (h > worstHazard) {
-                    worstHazard = h;
-                    worst = c;
-                }
-            }
-            if (worst == null) break;
-            changes.add("-" + worst.getName());
-            m.removeSpecificCondition(worst.getIdForPluginModifications());
+        while (desirability(m, sys) < min - 0.001f && removeWorstHazard(m, changes)) {
+            // step 2: score up to the target
         }
+        if (changes.isEmpty()) return;
         m.reapplyConditions();
-        log.info("[MultiSector] homeworld " + planet.getName() + " brought up to Nexerelin's minimum: " + changes
-                + " (score " + desirability(m, sys) + ", hazard " + Math.round(hazard(m) * 100) + "%)");
+        log.info("[MultiSector] homeworld " + planet.getName() + " brought up (target score " + min + ", hazard "
+                + Math.round(GOOD_HAZARD * 100) + "%): " + changes + "; score " + before + " -> " + desirability(m, sys)
+                + ", hazard " + Math.round(hazardBefore * 100) + "% -> " + Math.round(hazard(m) * 100) + "%");
+    }
+
+    /** Eases or takes off its most hazardous bad condition (high gravity counts as the worst); false if none is left. */
+    private static boolean removeWorstHazard(MarketAPI m, java.util.List<String> changes) {
+        MarketConditionAPI worst = null;
+        float worstHazard = 0;
+        for (MarketConditionAPI c : m.getConditions()) {
+            if (desirability(c.getId()) > 0) continue; // water surface: a bonus, kept
+            float h = Conditions.HIGH_GRAVITY.equals(c.getId()) ? 0.6f : hazardOf(c.getId());
+            if (h > worstHazard) {
+                worstHazard = h;
+                worst = c;
+            }
+        }
+        if (worst == null) return false;
+        String milder = MILDER.get(worst.getId());
+        m.removeSpecificCondition(worst.getIdForPluginModifications());
+        if (milder != null && !m.hasCondition(milder)) {
+            m.addCondition(milder);
+            changes.add(worst.getName() + " -> " + m.getCondition(milder).getName());
+        } else {
+            changes.add("-" + worst.getName());
+        }
+        return true;
+    }
+
+    /** A bad condition's milder step: it's eased to that rather than taken off. */
+    private static final java.util.Map<String, String> MILDER = new java.util.HashMap<String, String>();
+
+    static {
+        MILDER.put(Conditions.VERY_COLD, Conditions.COLD);
+        MILDER.put(Conditions.VERY_HOT, Conditions.HOT);
+        MILDER.put(Conditions.EXTREME_TECTONIC_ACTIVITY, Conditions.TECTONIC_ACTIVITY);
+        MILDER.put(Conditions.DARK, Conditions.POOR_LIGHT);
+        MILDER.put(Conditions.NO_ATMOSPHERE, Conditions.THIN_ATMOSPHERE);
     }
 
     /** Where the core worlds are: the middle of the markets' systems. */
