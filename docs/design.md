@@ -1124,6 +1124,7 @@ In a real new game, Nexerelin's "Own faction" start gives the player a homeworld
 - **The host picks and reserves the planet** (`multisector_homeworlds` in its save, owner to planet, so asking again gets the same one and nobody else gets it). It answers `{"e":"homeworld","owner","loc","planet"}`, or `"none":true`.
   - **Allowed:** an uncolonised planet (condition-only market, no `$multisector_owner`, not reserved), hazard at most 175%. It must be in a system with no markets (no neighbours, as Nexerelin does by default), within 25,000 units of the middle of the core worlds' systems. Hidden, Remnant, unsafe and cut-off systems are left out.
   - **Score:** resources (farmland +25, rare ore +20, ore +15, organics and volatiles +10, habitable +20, ruins +5), minus hazard × 100, minus distance / 400.
+- **Fix (0.1.36): no planet was ever found** in the test ("no planet free for FABLE's homeworld"). Every rule had to hold at once. Now the search is tried strictest first, then looser. (1) As above. (2) Neighbours allowed. (3) Within 45,000 units, hazard at most 250%, "unsafe" systems allowed. Hidden, Remnant and cut-off systems are never used. Each try logs its counts ("homeworld search (...): N systems, ... too far; M planets, ... too hazardous -> <planet>"), so it shows which rule ruled things out.
 - **The friend's game founds it** as the game founds a player's colony:
   - **Population:** size 3, Population and Infrastructure, a spaceport, and farming or mining where the planet has farmland or ore.
   - **Markets:** local resources, storage (open) and the open market, with the player as administrator.
@@ -1135,8 +1136,8 @@ In a real new game, Nexerelin's "Own faction" start gives the player a homeworld
 
 Before, a joining player's new character started wherever the host's fleet was in the save. A copy's player fleet is the host's, moved nowhere. Now, with Nexerelin, `StartLocation` places them as Nexerelin starts a new game (`StartSetupPostTimePass.handleStartLocation`):
 - **Joining a faction** (or a random one): that faction's spawn point (`ExerelinCorvusLocations.getFactionSpawnPoint`, e.g. Avesta for the Association), if that faction still holds it in the host's world. Otherwise one of its markets, the bigger the likelier.
-- **Own faction:** at first a market that isn't hostile. Once the host has picked the homeworld and the friend's game has founded it (section 44), the fleet moves there (`$multisector_startAtHomeworld`). If there's no free planet, it stays where it started.
-- **Free start, or no market of the faction:** a market that isn't hostile, the bigger the likelier.
+- **Own faction:** at first an independent market (any market that isn't hostile if there's none; from 0.1.36, before that any faction's, so a Tri-Tachyon port in the test). Once the host has picked the homeworld and the friend's game has founded it (section 44), the fleet moves there (`$multisector_startAtHomeworld`). If there's no free planet, it stays where it started.
+- **Free start:** an independent market, else any market that isn't hostile, the bigger the likelier. A faction with no market left gets any market that isn't hostile.
 - **Never** hidden markets, a player's colony (anyone's), or a system tagged `do_not_respawn_player_in`.
 - **The fleet moves** once no dialog, menu or battle is open, and the player is told where they start. An imported character still goes back where they left off (section 22). Without Nexerelin, nothing changes.
 

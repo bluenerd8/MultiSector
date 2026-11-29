@@ -41,6 +41,8 @@ public final class StartLocation {
             if (home != null && home.getMarket() != null && factionId.equals(home.getMarket().getFactionId())) at = home;
             if (at == null) at = market(factionId);
         }
+        // Own faction (until its homeworld) and the free start: an independent port, as neutral as it gets.
+        if (at == null && (factionId == null || Factions.PLAYER.equals(factionId))) at = market(Factions.INDEPENDENT);
         if (at == null) at = market(null);
         if (homeworld) Global.getSector().getPersistentData().put(TO_HOMEWORLD_KEY, Boolean.TRUE);
         if (at != null) moveSoon(at, homeworld ? "until your homeworld is ready" : null);

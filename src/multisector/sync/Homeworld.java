@@ -153,7 +153,16 @@ public final class Homeworld {
         }
     }
 
-    /** The best free planet near the core, or null. */
+    /**
+     * The best free planet near the core, or null. Tried strictest first, as
+     * Nexerelin picks a homeworld; each later try lets more in:
+     * <ol>
+     * <li>a system with no markets, within 25,000 of the core, hazard at most 175%;</li>
+     * <li>neighbours allowed;</li>
+     * <li>within 45,000, hazard at most 250%.</li>
+     * </ol>
+     * Hidden, Remnant and cut-off systems are never used; "unsafe" ones only in the last try.
+     */
     private static PlanetAPI pick(JSONObject taken) {
         java.util.Set<String> reservedIds = new java.util.HashSet<String>();
         java.util.Iterator<?> it = taken.keys();
@@ -162,19 +171,46 @@ public final class Homeworld {
             if (r != null) reservedIds.add(r.optString("planet"));
         }
         Vector2f core = coreCenter();
+        PlanetAPI p = pick(reservedIds, core, true, MAX_DISTANCE, MAX_HAZARD, false);
+        if (p == null) p = pick(reservedIds, core, false, MAX_DISTANCE, MAX_HAZARD, false);
+        if (p == null) p = pick(reservedIds, core, false, 45000f, 2.5f, true);
+        return p;
+    }
+
+    private static PlanetAPI pick(java.util.Set<String> reservedIds, Vector2f core, boolean noNeighbours, float maxDist,
+                                  float maxHazard, boolean allowUnsafe) {
+        int systems = 0, tagged = 0, neighbours = 0, far = 0, planets = 0, colonised = 0, hazard = 0;
         PlanetAPI best = null;
         float bestScore = -Float.MAX_VALUE;
         for (StarSystemAPI sys : Global.getSector().getStarSystems()) {
-            if (sys.hasTag(Tags.THEME_HIDDEN) || sys.hasTag(Tags.THEME_REMNANT) || sys.hasTag(Tags.THEME_UNSAFE)
-                    || sys.hasTag(Tags.SYSTEM_CUT_OFF_FROM_HYPER)) continue;
-            if (!Global.getSector().getEconomy().getMarkets(sys).isEmpty()) continue; // no neighbours, as Nexerelin does
+            systems++;
+            if (sys.hasTag(Tags.THEME_HIDDEN) || sys.hasTag(Tags.THEME_REMNANT) || sys.hasTag(Tags.SYSTEM_CUT_OFF_FROM_HYPER)
+                    || (!allowUnsafe && sys.hasTag(Tags.THEME_UNSAFE))) {
+                tagged++;
+                continue;
+            }
+            if (noNeighbours && !Global.getSector().getEconomy().getMarkets(sys).isEmpty()) {
+                neighbours++;
+                continue;
+            }
             float dist = Vector2f.sub(sys.getLocation(), core, null).length();
-            if (dist > MAX_DISTANCE) continue;
+            if (dist > maxDist) {
+                far++;
+                continue;
+            }
             for (PlanetAPI p : sys.getPlanets()) {
-                if (p.isStar() || reservedIds.contains(p.getId())) continue;
+                if (p.isStar()) continue;
+                planets++;
                 MarketAPI m = p.getMarket();
-                if (m == null || !m.isPlanetConditionMarketOnly() || m.getHazardValue() > MAX_HAZARD) continue;
-                if (m.getMemoryWithoutUpdate().contains(ColonySync.OWNER)) continue;
+                if (m == null || !m.isPlanetConditionMarketOnly() || reservedIds.contains(p.getId())
+                        || m.getMemoryWithoutUpdate().contains(ColonySync.OWNER)) {
+                    colonised++;
+                    continue;
+                }
+                if (m.getHazardValue() > maxHazard) {
+                    hazard++;
+                    continue;
+                }
                 float score = resources(m) - m.getHazardValue() * 100f - dist / 400f;
                 if (score > bestScore) {
                     bestScore = score;
@@ -182,6 +218,10 @@ public final class Homeworld {
                 }
             }
         }
+        log.info("[MultiSector] homeworld search (" + (noNeighbours ? "no neighbours, " : "") + "within " + (int) maxDist
+                + ", hazard <= " + Math.round(maxHazard * 100) + "%): " + systems + " systems, " + tagged + " hidden/Remnant/"
+                + "unsafe, " + neighbours + " with markets, " + far + " too far; " + planets + " planets, " + colonised
+                + " taken or without a market, " + hazard + " too hazardous -> " + (best == null ? "none" : best.getName()));
         return best;
     }
 
