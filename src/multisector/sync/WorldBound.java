@@ -1,14 +1,21 @@
 package multisector.sync;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.FactionAPI;
+import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PersonImportance;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
+import com.fs.starfarer.api.campaign.econ.SubmarketAPI;
 import com.fs.starfarer.api.characters.FullName;
 import com.fs.starfarer.api.characters.PersonAPI;
+import com.fs.starfarer.api.fleet.FleetMemberAPI;
+import com.fs.starfarer.api.impl.campaign.ids.Factions;
+import com.fs.starfarer.api.impl.campaign.ids.Submarkets;
 import com.fs.starfarer.api.impl.campaign.intel.contacts.ContactIntel;
+import com.fs.starfarer.api.impl.campaign.submarkets.StoragePlugin;
 import multisector.character.CharacterExporter;
 import multisector.character.ProfileApplier;
 import multisector.character.ShipJson;
@@ -23,13 +30,16 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
  * A friend's progress that belongs to the world rather than the character,
- * kept by the host in its save: contacts and learned blueprints for now.
+ * kept by the host in its save: contacts, learned blueprints, and what they
+ * keep in storage at ports that aren't a player's colony (rented storage,
+ * abandoned stations).
  *
  * <p>A friend plays on a fresh copy of the host's save each session, so
  * anything that lives only in their copy was lost on the next download. The
@@ -57,7 +67,11 @@ import java.util.TreeSet;
  * standing. A contact whose market is gone, or a blueprint this game doesn't
  * know (a mod), is kept in the record and sent again, never dropped.
  * Blueprints are only ever added: the copy keeps what the host's faction
- * knows.
+ * knows. Storage is the friend's alone too: on a fresh copy every storage that
+ * isn't a colony's is emptied of the host's things and filled with theirs
+ * (cargo and ships), and one they paid to open is open (never closed). A port
+ * that's gone, or an item or hull this game doesn't have, is kept in the
+ * record. Colonies' storage is {@link ColonySync}'s.
  */
 public final class WorldBound {
 
@@ -87,7 +101,7 @@ public final class WorldBound {
     private static boolean acked = true;
     private static long nextCheck;
     private static long nextResend;
-    /** What we couldn't apply here: {contacts: [...], bp: {ships, weapons, fighters, mods, charMods}}. */
+    /** What we couldn't apply here: {contacts: [...], bp: {ships, weapons, fighters, mods, charMods}, storage: {market: {cargo, ships}}}. */
     private static JSONObject carried = new JSONObject();
 
     // ---- host
@@ -154,7 +168,7 @@ public final class WorldBound {
                 blocked = true;
                 log.warn("[MultiSector] the host has a newer record of our progress (" + j.optLong("have")
                         + ", ours " + seq + "): not sending this copy's");
-                s.notice("The host has newer contacts and blueprints of yours than this copy of the world. "
+                s.notice("The host has newer contacts, blueprints and storage of yours than this copy of the world. "
                         + "This copy's aren't kept: get a fresh copy (F8) to carry on with them.");
             } else {
                 log.warn("[MultiSector] the host refused our progress record: " + j.optString("why"));
@@ -208,7 +222,7 @@ public final class WorldBound {
                     .put("day", Global.getSector().getClock().getTimestamp()));
             Global.getSector().getPersistentData().put(STORE_KEY, all.toString());
             backupDirty = true;
-            log.info("[MultiSector] kept " + name + "'s contacts and blueprints (" + n + ")");
+            log.info("[MultiSector] kept " + name + "'s contacts, blueprints and storage (" + n + ")");
         }
         s.sendSocialTo(m.from, new JSONObject().put("k", "wback").put("seq", n).put("sum", sum).put("ok", true).toString());
     }
@@ -242,7 +256,7 @@ public final class WorldBound {
             seq = Math.max(stored, local.optLong("seq", 0));
             JSONObject c = local.optJSONObject("carried");
             carried = c == null ? new JSONObject() : c;
-            log.info("[MultiSector] continuing this copy's own contacts and blueprints (" + seq + ")");
+            log.info("[MultiSector] continuing this copy's own contacts, blueprints and storage (" + seq + ")");
             return;
         }
         JSONObject d;
@@ -259,7 +273,7 @@ public final class WorldBound {
         } catch (Exception e) {
             blocked = true; // never overwrite the host's record with a copy that couldn't take it in
             log.warn("[MultiSector] our progress record in the host's save is damaged: " + e.getMessage());
-            s.notice("Your contacts and blueprints kept in the host's world couldn't be read, so nothing changed "
+            s.notice("Your contacts, blueprints and storage kept in the host's world couldn't be read, so nothing changed "
                     + "and nothing is sent this session. The host's backup in saves/common has them.");
             return;
         }
@@ -267,8 +281,8 @@ public final class WorldBound {
         seq = stored;
         keepLocal();
         log.info("[MultiSector] applied our progress record (" + stored + "): " + result);
-        if (entry != null) s.notice("Your contacts and blueprints in this world are back: " + result + ".");
-        else if (result.contains("ended")) s.notice("Contacts here are your own now: " + result + ".");
+        if (entry != null) s.notice("Your contacts, blueprints and storage in this world are back: " + result + ".");
+        else if (result.contains("host's")) s.notice("Contacts and storage here are your own now: " + result + ".");
     }
 
     private static void keepLocal() {
@@ -296,6 +310,20 @@ public final class WorldBound {
             if (bp == null || !bp.has(key)) continue;
             JSONArray a = bp.getJSONArray(key);
             for (int i = 0; i < a.length(); i++) a.getString(i);
+        }
+        JSONObject st = d.optJSONObject("storage");
+        if (d.has("storage") && st == null) throw new IllegalArgumentException("storage isn't an object");
+        Iterator<?> it = st == null ? null : st.keys();
+        while (it != null && it.hasNext()) {
+            JSONObject one = st.getJSONObject((String) it.next());
+            if (one.has("cargo")) {
+                JSONArray a = one.getJSONArray("cargo");
+                for (int i = 0; i < a.length(); i++) a.getJSONObject(i);
+            }
+            if (one.has("ships")) {
+                JSONArray a = one.getJSONArray("ships");
+                for (int i = 0; i < a.length(); i++) a.getJSONObject(i).getString("hull");
+            }
         }
     }
 
@@ -353,13 +381,106 @@ public final class WorldBound {
             }
             if (kept.length() > 0) put(keptBp, key, kept);
         }
+        // Storage: ours, not the host's.
+        JSONObject st = d.optJSONObject("storage");
+        JSONObject keptSt = new JSONObject();
+        int stores = 0, emptied = 0;
+        Map<String, SubmarketAPI> here = storages();
+        for (Map.Entry<String, SubmarketAPI> e : here.entrySet()) {
+            JSONObject mine = st == null ? null : st.optJSONObject(e.getKey());
+            try {
+                CargoAPI c = e.getValue().getCargo();
+                boolean hostHad = !c.isEmpty()
+                        || (c.getMothballedShips() != null && !c.getMothballedShips().getMembersListCopy().isEmpty());
+                JSONObject left = fill(e.getValue(), mine);
+                if (hostHad) emptied++;
+                if (left.length() > 0) put(keptSt, e.getKey(), left);
+                if (mine != null && (has(mine, "cargo") || has(mine, "ships"))) stores++;
+            } catch (Exception ex) {
+                log.warn("[MultiSector] couldn't put back our storage at " + e.getKey(), ex);
+                if (mine != null) put(keptSt, e.getKey(), mine);
+            }
+        }
+        Iterator<?> it = st == null ? null : st.keys();
+        while (it != null && it.hasNext()) {
+            String id = (String) it.next();
+            if (!here.containsKey(id)) put(keptSt, id, st.optJSONObject(id)); // that port isn't here
+        }
         if (keptContacts.length() > 0) put(carried, "contacts", keptContacts);
         if (keptBp.length() > 0) put(carried, "bp", keptBp);
+        if (keptSt.length() > 0) put(carried, "storage", keptSt);
         String r = contacts + " contact" + (contacts == 1 ? "" : "s") + ", " + learned + " blueprint"
-                + (learned == 1 ? "" : "s") + " added";
+                + (learned == 1 ? "" : "s") + " added, " + stores + " storage" + (stores == 1 ? "" : "s") + " filled";
         if (ended > 0) r += " (the host's " + ended + " ended on your copy)";
-        if (keptContacts.length() + keptBp.length() > 0) r += "; some kept for later (missing here)";
+        if (emptied > 0) r += " (the host's things taken out of " + emptied + " storage" + (emptied == 1 ? "" : "s") + " on your copy)";
+        if (keptContacts.length() + keptBp.length() + keptSt.length() > 0) r += "; some kept for later (missing here)";
         return r;
+    }
+
+    /**
+     * Every storage in this world that isn't a player's colony's, by market id.
+     * The whole sector, not just the economy: abandoned stations' markets aren't in it.
+     */
+    private static Map<String, SubmarketAPI> storages() {
+        Map<String, SubmarketAPI> out = new TreeMap<String, SubmarketAPI>();
+        for (LocationAPI loc : Global.getSector().getAllLocations()) {
+            for (SectorEntityToken e : loc.getAllEntities()) {
+                MarketAPI m = e.getMarket();
+                if (m == null || out.containsKey(m.getId()) || colony(m)) continue;
+                SubmarketAPI sm = m.getSubmarket(Submarkets.SUBMARKET_STORAGE);
+                if (sm != null && sm.getCargo() != null) out.put(m.getId(), sm);
+            }
+        }
+        return out;
+    }
+
+    /** A player's colony (ours, the host's, another friend's): its storage is ColonySync's business. */
+    private static boolean colony(MarketAPI m) {
+        if (m.isPlayerOwned() || Factions.PLAYER.equals(m.getFactionId())) return true;
+        if (ColonySync.isPlayersFaction(m.getFactionId())) return true;
+        String o = m.getMemoryWithoutUpdate().getString(ColonySync.OWNER);
+        return o != null && !o.isEmpty();
+    }
+
+    /** This copy's storage as we left it: the host's things out, ours in. Returns what can't be here. */
+    private static JSONObject fill(SubmarketAPI sm, JSONObject mine) throws Exception {
+        CargoAPI c = sm.getCargo();
+        JSONArray stacks = mine == null ? null : mine.optJSONArray("cargo");
+        JSONArray ships = mine == null ? null : mine.optJSONArray("ships");
+        // Our ships first: nothing is emptied if building one of them throws.
+        List<FleetMemberAPI> built = new ArrayList<FleetMemberAPI>();
+        JSONArray leftShips = new JSONArray();
+        List<String> skipped = new ArrayList<String>();
+        for (int i = 0; ships != null && i < ships.length(); i++) {
+            JSONObject o = ships.getJSONObject(i);
+            FleetMemberAPI f = ShipJson.buildShip(o, skipped);
+            if (f == null) leftShips.put(o);
+            else built.add(f);
+        }
+        c.clear();
+        if (c.getMothballedShips() != null) c.getMothballedShips().clear();
+        else if (!built.isEmpty()) c.initMothballedShips(Factions.PLAYER);
+        for (FleetMemberAPI f : built) c.getMothballedShips().addFleetMember(f);
+        JSONArray leftStacks = new JSONArray();
+        for (int i = 0; stacks != null && i < stacks.length(); i++) {
+            JSONObject o = stacks.getJSONObject(i);
+            CargoAPI.CargoItemType t = MarketSync.type(o);
+            if (t == null || !MarketSync.known(o, t)) leftStacks.put(o);
+            else MarketSync.add(c, o);
+        }
+        if (mine != null && mine.optBoolean("unlocked") && sm.getPlugin() instanceof StoragePlugin) {
+            ((StoragePlugin) sm.getPlugin()).setPlayerPaidToUnlock(true); // only ever opened, never closed
+        }
+        if (!skipped.isEmpty()) log.info("[MultiSector] storage at " + sm.getMarket().getName() + ": missing here: " + skipped);
+        JSONObject left = new JSONObject();
+        if (leftStacks.length() > 0) left.put("cargo", leftStacks);
+        if (leftShips.length() > 0) left.put("ships", leftShips);
+        return left;
+    }
+
+    private static boolean has(JSONObject o, String key) {
+        JSONArray a = o.optJSONArray(key);
+        return a != null && a.length() > 0;
     }
 
     /** True if it's in place now; false if it can't be here (its market is gone): kept for later. */
@@ -417,7 +538,7 @@ public final class WorldBound {
 
     // ================================================================ friend: the record
 
-    /** Our contacts and blueprints as they are now, plus what we're carrying. Sorted, so equal means unchanged. */
+    /** Our contacts, blueprints and storage as they are now, plus what we're carrying. Sorted, so equal means unchanged. */
     private static JSONObject record() throws Exception {
         TreeMap<String, JSONObject> byId = new TreeMap<String, JSONObject>();
         for (ContactIntel c : contacts()) {
@@ -462,7 +583,40 @@ public final class WorldBound {
             for (int i = 0; extra != null && i < extra.length(); i++) ids.add(extra.optString(i));
             bp.put(key, new JSONArray(ids));
         }
-        return new JSONObject().put("contacts", contacts).put("bp", bp);
+        // Storage: what's in each one now, plus what we're carrying for ports or items that aren't here.
+        JSONObject storage = new JSONObject();
+        JSONObject carriedSt = carried.optJSONObject("storage");
+        Map<String, SubmarketAPI> here = storages();
+        Set<String> ids = new TreeSet<String>(here.keySet());
+        Iterator<?> ci = carriedSt == null ? null : carriedSt.keys();
+        while (ci != null && ci.hasNext()) ids.add((String) ci.next());
+        for (String id : ids) {
+            SubmarketAPI sm = here.get(id);
+            JSONObject extra = carriedSt == null ? null : carriedSt.optJSONObject(id);
+            JSONArray cargo = new JSONArray(), ships = new JSONArray();
+            boolean unlocked = false;
+            if (sm != null) {
+                CargoAPI c = sm.getCargo();
+                cargo = MarketSync.stacks(c);
+                if (c.getMothballedShips() != null) {
+                    for (FleetMemberAPI f : c.getMothballedShips().getMembersListCopy()) ships.put(ShipJson.ship(f));
+                }
+                unlocked = sm.getPlugin() instanceof StoragePlugin && ((StoragePlugin) sm.getPlugin()).isPlayerPaidToUnlock();
+            } else if (extra != null) {
+                unlocked = extra.optBoolean("unlocked");
+            }
+            JSONArray ec = extra == null ? null : extra.optJSONArray("cargo");
+            for (int i = 0; ec != null && i < ec.length(); i++) cargo.put(ec.get(i));
+            JSONArray es = extra == null ? null : extra.optJSONArray("ships");
+            for (int i = 0; es != null && i < es.length(); i++) ships.put(es.get(i));
+            if (cargo.length() == 0 && ships.length() == 0 && !unlocked) continue;
+            JSONObject one = new JSONObject();
+            if (cargo.length() > 0) one.put("cargo", cargo);
+            if (ships.length() > 0) one.put("ships", ships);
+            if (unlocked) one.put("unlocked", true);
+            storage.put(id, one);
+        }
+        return new JSONObject().put("contacts", contacts).put("bp", bp).put("storage", storage);
     }
 
     private static List<ContactIntel> contacts() {

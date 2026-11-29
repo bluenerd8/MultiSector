@@ -52,6 +52,8 @@ public final class ProfileApplier {
     private static void markApplied(String downloadId) {
         // The copy's recovery offers were the host's character's, not ours.
         multisector.sync.JointBattle.dropOffers();
+        // So were its income report, commission, deals, production orders and agents.
+        multisector.sync.HostLeftovers.clear();
         Global.getSector().getPersistentData().put(APPLIED_KEY,
                 downloadId == null || downloadId.isEmpty() ? "unknown" : downloadId);
     }

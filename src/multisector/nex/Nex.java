@@ -40,6 +40,17 @@ public final class Nex {
         }
     }
 
+    /** A friend's fresh copy: the host's Nexerelin agents and their operations go. Returns how many agents. */
+    public static int dropHostAgents() {
+        if (!enabled()) return 0;
+        try {
+            return NexBridge.dropAgents();
+        } catch (Throwable t) {
+            log.warn("[MultiSector] couldn't remove the host's Nexerelin agents", t);
+            return 0;
+        }
+    }
+
     /** A market changes hands: Nexerelin's way if it's there, else plainly. */
     public static void transfer(MarketAPI m, FactionAPI to, boolean capture) {
         FactionAPI from = m.getFaction();

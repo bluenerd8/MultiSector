@@ -104,6 +104,7 @@ public class MultiSectorModPlugin extends BaseModPlugin {
         multisector.sync.RecoveryCorp recovery = new multisector.sync.RecoveryCorp();
         Global.getSector().addTransientScript(recovery); // the agent at the bars
         Global.getSector().addTransientListener(recovery); // lost ships, and the market tab
+        Global.getSector().addTransientListener(new multisector.sync.HostLeftovers.MonthEnd()); // logs the month's income
         // Transient plugins aren't saved, but unregister first in case this sector already has one.
         NpcInteractionGuard guard = new NpcInteractionGuard();
         Global.getSector().unregisterPlugin(guard.getId());

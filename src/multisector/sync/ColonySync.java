@@ -723,6 +723,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             for (SectorEntityToken e : m.getConnectedEntities()) e.setFaction(faction);
             log.info("[MultiSector] colony " + m.getName() + " is " + owner + "'s (" + faction + "): visit and trade only");
         }
+        HostLeftovers.dropIncome(m); // its income is its owner's, never ours
         theirAdmin(m, owner, faction);
     }
 

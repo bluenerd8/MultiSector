@@ -7,13 +7,13 @@ import com.fs.starfarer.api.campaign.BattleAPI;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.CargoStackAPI;
+import com.fs.starfarer.api.campaign.InteractionDialogAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.combat.ShipVariantAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import com.fs.starfarer.api.fleet.FleetMemberType;
 import com.fs.starfarer.api.impl.campaign.DModManager;
-import com.fs.starfarer.api.impl.campaign.ids.Commodities;
 import com.fs.starfarer.api.impl.campaign.ids.Factions;
 import com.fs.starfarer.api.impl.campaign.ids.Submarkets;
 import com.fs.starfarer.api.impl.campaign.intel.bar.PortsideBarData;
@@ -33,7 +33,7 @@ import java.util.Random;
  *
  * <ul>
  * <li>Losing every ship (our {@link Respawn}): the ships lost in that battle
- *     and all the cargo (but crew, and mission items, which you keep) go into
+ *     and all the cargo it had going in (crew too; but mission items, which you keep) go into
  *     the company's hold. Each ship comes back with one more d-mod, of the
  *     kind a destroyed ship gets.</li>
  * <li>While the hold has anything, the company's agent is at every bar
@@ -71,6 +71,11 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
     private static RecoveryCorpBarEvent barEvent;
     /** The market we added the tab to (docked there now). */
     private static MarketAPI tabAt;
+    /** Our cargo as it was out of battle (refreshed every second), and the fleet it's from. */
+    private static CargoAPI before;
+    private static CampaignFleetAPI beforeOf;
+    private static long beforeAt;
+    private static final long BEFORE_NANOS = 1_000_000_000L;
 
     public RecoveryCorp() {
         super(false);
@@ -81,6 +86,9 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
         justLost.clear();
         barEvent = null;
         tabAt = null;
+        before = null;
+        beforeOf = null;
+        beforeAt = 0L;
         try {
             Global.getSector().getPersistentData().remove(OLD_HIRED_KEY);
             for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) {
@@ -169,7 +177,7 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
     }
 
     /**
-     * The respawn: the wrecked fleet's cargo (but crew and mission items) and
+     * The respawn: the wrecked fleet's cargo from before the battle (all of it but mission items) and
      * the ships lost in its last battle go into the hold. Returns whether
      * anything did.
      */
@@ -177,14 +185,31 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
         CargoAPI h = hold();
         boolean any = false;
         if (wreck != null) {
-            for (CargoStackAPI st : wreck.getCargo().getStacksCopy()) {
+            // The game has already taken most of it: losing every ship loses all the fuel, supplies,
+            // weapons and goods aboard (FleetEncounterContext.handleCargoLooting), and the crew died
+            // with the ships. So it's the cargo as it was before the battle, plus anything the wreck
+            // has more of.
+            CargoAPI was = before != null && beforeOf == wreck ? before : null;
+            CargoAPI now = wreck.getCargo();
+            List<CargoStackAPI> stacks = new ArrayList<CargoStackAPI>();
+            if (was != null) stacks.addAll(was.getStacksCopy());
+            stacks.addAll(now.getStacksCopy());
+            CargoAPI seen = Global.getFactory().createCargo(true);
+            for (CargoStackAPI st : stacks) {
                 if (st.isNull() || st.getSize() <= 0) continue;
-                if (st.isCommodityStack() && Commodities.CREW.equals(st.getCommodityId())) continue;
                 if (isMissionItem(st)) continue; // the respawn keeps those
-                h.addItems(st.getType(), st.getData(), st.getSize());
+                if (seen.getQuantity(st.getType(), st.getData()) > 0) continue;
+                float n = now.getQuantity(st.getType(), st.getData());
+                if (was != null) n = Math.max(n, was.getQuantity(st.getType(), st.getData()));
+                if (n <= 0) continue;
+                seen.addItems(st.getType(), st.getData(), 1);
+                h.addItems(st.getType(), st.getData(), n);
                 any = true;
             }
+            log.info("[MultiSector] Recovery Corp: the wreck's cargo " + (was != null ? "from before the battle" : "as left (no copy from before the battle)"));
         }
+        before = null;
+        beforeOf = null;
         Random r = new Random();
         for (FleetMemberAPI lost : justLost) {
             try {
@@ -238,6 +263,27 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
         }
     }
 
+    /** A dialog opened (a battle starts from one): our cargo as it is now, if we're not in a battle yet. */
+    @Override
+    public void reportShownInteractionDialog(InteractionDialogAPI dialog) {
+        noteCargo(true);
+    }
+
+    /** Copies our cargo while we're out of battle, so a wipe-out can hand over what we had. */
+    private static void noteCargo(boolean now) {
+        try {
+            long t = System.nanoTime();
+            if (!now && t - beforeAt < BEFORE_NANOS) return;
+            CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+            if (me == null || !me.isValidPlayerFleet() || me.getBattle() != null) return;
+            beforeAt = t;
+            before = me.getCargo().createCopy();
+            beforeOf = me;
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't copy our cargo", e);
+        }
+    }
+
     @Override
     public void reportPlayerOpenedMarket(MarketAPI market) {
         try {
@@ -278,6 +324,7 @@ public final class RecoveryCorp extends BaseCampaignEventListener implements Eve
     // ---- every frame: the agent at the bars ----
 
     public void advance(float amount) {
+        noteCargo(false);
         try {
             checkService();
         } catch (RuntimeException e) {
