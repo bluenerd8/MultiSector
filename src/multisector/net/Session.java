@@ -322,8 +322,11 @@ public final class Session {
 
     /** Host: this load of our world (see SessionGuard), sent to every friend as they join. */
     private volatile String worldEpoch;
+    /** Host: the id of the save this load came from ("" for a save from before save ids). */
+    private volatile String worldFrom = "";
 
-    public void setWorldEpoch(String epoch) {
+    public void setWorldEpoch(String epoch, String fromSave) {
+        worldFrom = fromSave == null ? "" : fromSave;
         worldEpoch = epoch;
     }
 
@@ -1032,7 +1035,9 @@ public final class Session {
             }
             conn.send(zonesMessage(follows));
             String epoch = worldEpoch;
-            if (epoch != null) conn.send(hostOrderMessage("{\"k\":\"epoch\",\"id\":\"" + epoch + "\"}"));
+            if (epoch != null) {
+                conn.send(hostOrderMessage("{\"k\":\"epoch\",\"id\":\"" + epoch + "\",\"from\":\"" + worldFrom + "\"}"));
+            }
             notices.add(name + " joined (" + from + ")");
             if (clock.release(name, System.nanoTime())) {
                 notices.add(clock.isRunning() ? "Everyone's in, so the game carries on." : name + " is in.");

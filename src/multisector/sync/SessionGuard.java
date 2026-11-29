@@ -71,6 +71,20 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
      * (the host loaded a save since): it's time for a fresh copy.
      */
     public static final String EPOCH_KEY = "$multisector_epoch";
+    /**
+     * Each of the host's saves has its own id too, and a load says which save
+     * it came from. A friend's copy of exactly that save, not played since
+     * it was downloaded, is the world the host has: not out of date, though it
+     * carries the previous load's id. (Downloaded while the host's game was
+     * starting, the launcher shares the save from disk, the one the host is
+     * loading. Before 0.1.37 such a copy was called out of date, and the friend
+     * sent back to the main menu for a "fresh copy" of the same thing.)
+     */
+    public static final String SAVE_ID_KEY = "$multisector_saveId";
+    /** A friend's copy has been saved since it was downloaded: it's moved on from the host's save. */
+    public static final String PLAYED_KEY = "$multisector_copyPlayed";
+    /** The id of the save this load came from (host), or "". */
+    private static String loadedFrom = "";
     private static String epoch = newEpoch();
     /** Our copy isn't from the host's current load of the world. */
     private static boolean staleCopy;
@@ -94,12 +108,14 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     public static void worldLoaded() {
         checkWorld();
         epoch = newEpoch();
+        String from = Global.getSector().getMemoryWithoutUpdate().getString(SAVE_ID_KEY);
+        loadedFrom = from == null ? "" : from;
         Session s = Session.get();
-        s.setWorldEpoch(epoch);
+        s.setWorldEpoch(epoch, loadedFrom);
         if (s.getState() == Session.State.HOSTING) {
             // The shared date is this save's now, not where the previous load had got to.
             s.getSharedClock().restart();
-            s.sendHostOrder("{\"k\":\"epoch\",\"id\":\"" + epoch + "\"}");
+            s.sendHostOrder("{\"k\":\"epoch\",\"id\":\"" + epoch + "\",\"from\":\"" + loadedFrom + "\"}");
             log.info("[MultiSector] loaded our world again while hosting (load " + epoch + "): friends' copies are now "
                     + "out of date, and the shared date starts from this save");
             s.notice("You loaded a save while hosting: friends are asked to get a fresh copy of the world.");
@@ -244,10 +260,18 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
                 // We saved ourselves a moment ago (and asked the host to): that save is current already.
                 if (System.nanoTime() - ownSaveAt > 90_000_000_000L || ownSaveAt == 0) saveWanted = true;
             } else if ("epoch".equals(k)) {
-                String ours = Global.getSector().getMemoryWithoutUpdate().getString(EPOCH_KEY);
+                MemoryAPI sm = Global.getSector().getMemoryWithoutUpdate();
+                String ours = sm.getString(EPOCH_KEY);
                 String theirs = o.optString("id", "");
                 // A copy from before world ids (an older save) can't tell: left as it is.
                 boolean stale = ours != null && !ours.isEmpty() && !theirs.isEmpty() && !ours.equals(theirs);
+                // An unplayed copy of exactly the save the host loaded is the host's world, whatever load made it.
+                String from = o.optString("from", "");
+                String ourSave = sm.getString(SAVE_ID_KEY);
+                if (stale && !from.isEmpty() && from.equals(ourSave) && !sm.getBoolean(PLAYED_KEY)) {
+                    stale = false;
+                    log.info("[MultiSector] our copy is of the save the host loaded (" + from + "): up to date");
+                }
                 // Asked again each time the host loads a save, even after "Play on in this copy".
                 if (stale && !theirs.equals(staleAgainst)) {
                     staleShown = false;
@@ -267,7 +291,15 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     public static void beforeSave() {
         Session s = Session.get();
         // Only a hosting world's saves carry its load id: a friend's copy keeps the host's, whatever it saves.
-        if (s.getState() == Session.State.HOSTING) Global.getSector().getMemoryWithoutUpdate().set(EPOCH_KEY, epoch);
+        if (s.getState() == Session.State.HOSTING) {
+            MemoryAPI sm = Global.getSector().getMemoryWithoutUpdate();
+            sm.set(EPOCH_KEY, epoch);
+            sm.set(SAVE_ID_KEY, newEpoch()); // this save's own id: a copy of it is current if the host loads it
+            sm.unset(PLAYED_KEY);
+        } else if (s.getState() == Session.State.CONNECTED) {
+            // Our copy moves on from the host's save it came from.
+            Global.getSector().getMemoryWithoutUpdate().set(PLAYED_KEY, true);
+        }
         if (s.getState() == Session.State.HOSTING) {
             JSONArray names = new JSONArray();
             for (Session.Player p : s.getPlayers()) if (p.id != s.getMyId()) names.put(p.name);

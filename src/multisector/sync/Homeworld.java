@@ -268,6 +268,8 @@ public final class Homeworld {
         }
         m.addIndustry(Industries.POPULATION);
         m.addIndustry(Industries.SPACEPORT);
+        m.addIndustry(Industries.ORBITALSTATION); // a station to defend it, and a patrol HQ for patrols
+        m.addIndustry(Industries.PATROLHQ);
         boolean farm = false, mine = false;
         for (MarketConditionAPI c : m.getConditions()) {
             if (c.getId().startsWith("farmland")) farm = true;

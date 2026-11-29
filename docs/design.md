@@ -1126,7 +1126,7 @@ In a real new game, Nexerelin's "Own faction" start gives the player a homeworld
   - **Score:** resources (farmland +25, rare ore +20, ore +15, organics and volatiles +10, habitable +20, ruins +5), minus hazard × 100, minus distance / 400.
 - **Fix (0.1.36): no planet was ever found** in the test ("no planet free for FABLE's homeworld"). Every rule had to hold at once. Now the search is tried strictest first, then looser. (1) As above. (2) Neighbours allowed. (3) Within 45,000 units, hazard at most 250%, "unsafe" systems allowed. Hidden, Remnant and cut-off systems are never used. Each try logs its counts ("homeworld search (...): N systems, ... too far; M planets, ... too hazardous -> <planet>"), so it shows which rule ruled things out.
 - **The friend's game founds it** as the game founds a player's colony:
-  - **Population:** size 3, Population and Infrastructure, a spaceport, and farming or mining where the planet has farmland or ore.
+  - **Population:** size 3, Population and Infrastructure, a spaceport, an orbital station and a patrol HQ (from 0.1.37), and farming or mining where the planet has farmland or ore.
   - **Markets:** local resources, storage (open) and the open market, with the player as administrator.
   - **Survey and system:** the planet fully surveyed and its system marked visited.
   - **Then** `ListenerUtil.reportPlayerColonizedPlanet` runs. `ColonySync` tags the colony as theirs and carries it to the host's save and to every game, as with any colony they found (sections 33 and 34).
@@ -1140,6 +1140,20 @@ Before, a joining player's new character started wherever the host's fleet was i
 - **Free start:** an independent market, else any market that isn't hostile, the bigger the likelier. A faction with no market left gets any market that isn't hostile.
 - **Never** hidden markets, a player's colony (anyone's), or a system tagged `do_not_respawn_player_in`.
 - **The fleet moves** once no dialog, menu or battle is open, and the player is told where they start. An imported character still goes back where they left off (section 22). Without Nexerelin, nothing changes.
+
+## 46. A copy of the save the host loaded isn't out of date (0.1.37)
+
+**Found 2026-11-30:** friends kept being sent to the main menu for a "fresh copy" when they had just downloaded one. The logs had "our copy is from load 1da0..., theirs is now 477c...", then "leaving for the main menu (for a fresh copy)".
+
+**The cause.** Each load of the host's world gets a new random id (section 40's `epoch`), written into every save made during that load. A friend's copy was out of date whenever its id wasn't the host's current one. A friend who clicks Join and launch while the host's game is still starting gets the save from disk, the one the host is about to load (the launcher shares the last save while the game isn't hosting). That copy carries the previous load's id, and the host's load makes a new one. So a copy identical to the host's world was called out of date.
+
+**The fix.**
+- **Every host save also gets its own id** (`$multisector_saveId`). The host's load says which save it came from: `{"k":"epoch","id":<load>,"from":<save id>}`, on joining and on reloading.
+- **A friend's copy is current** if it's from this load, or if it's a copy of exactly the save the host loaded and hasn't been played since.
+- **Played since** means the friend saved it: `$multisector_copyPlayed`, set at a friend's save while connected and cleared in the host's saves. Such a copy has moved on from that save, so after a host rewind it's still out of date, as before.
+- **Saves from before 0.1.37** have no save id, and are judged as before.
+
+**Unchanged:** the host leaving (main menu, or the game closing) still ends the session for friends (section 40). The launcher then waits for the host and downloads their world, and the friend clicks Continue.
 
 ## Still to do (roadmap)
 
