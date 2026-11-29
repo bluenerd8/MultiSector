@@ -1,0 +1,262 @@
+package multisector.sync;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.LocationAPI;
+import com.fs.starfarer.api.campaign.PlanetAPI;
+import com.fs.starfarer.api.campaign.SectorEntityToken;
+import com.fs.starfarer.api.campaign.StarSystemAPI;
+import com.fs.starfarer.api.campaign.econ.MarketAPI;
+import com.fs.starfarer.api.campaign.econ.MarketConditionAPI;
+import com.fs.starfarer.api.campaign.listeners.ListenerUtil;
+import com.fs.starfarer.api.impl.campaign.ids.Conditions;
+import com.fs.starfarer.api.impl.campaign.ids.Factions;
+import com.fs.starfarer.api.impl.campaign.ids.Industries;
+import com.fs.starfarer.api.impl.campaign.ids.Submarkets;
+import com.fs.starfarer.api.impl.campaign.ids.Tags;
+import com.fs.starfarer.api.impl.campaign.submarkets.StoragePlugin;
+import multisector.net.Session;
+import org.apache.log4j.Logger;
+import org.json.JSONObject;
+import org.lwjgl.util.vector.Vector2f;
+
+/**
+ * A joining player's own-faction start (Nexerelin's "Own faction"): their
+ * homeworld colony, as a real new game gives one.
+ *
+ * <ul>
+ * <li><b>The host picks the planet</b> and keeps it reserved in its save, so
+ *     no two players get the same one: an uncolonised planet in a system with
+ *     no markets, not hidden, Remnant or otherwise unsafe, hazard 175% or less,
+ *     the best mix of low hazard, resources and nearness to the core.</li>
+ * <li><b>The friend's game founds it</b> as its own colony, the way the game
+ *     does when a player establishes one (size 3, Population and
+ *     Infrastructure, a spaceport, farming or mining where the planet has the
+ *     resources). {@link ColonySync} then carries it to the host's save and to
+ *     everyone else, like any colony they found.</li>
+ * </ul>
+ * Messages on the world-object channel: {@code {"e":"homeworldask","owner"}}
+ * from the friend (every 10 s until answered), and
+ * {@code {"e":"homeworld","owner","loc","planet"}} (or {@code "none":true})
+ * from the host.
+ */
+public final class Homeworld {
+
+    private static final Logger log = Global.getLogger(Homeworld.class);
+
+    /** A friend's copy: their own-faction start is still to get its homeworld. */
+    private static final String WANT_KEY = "$multisector_wantHomeworld";
+    /** Host's save: owner -> {loc, planet}, the homeworlds handed out. */
+    private static final String RESERVED_KEY = "multisector_homeworlds";
+
+    private static final long ASK_NANOS = 10_000_000_000L;
+    private static final float MAX_HAZARD = 1.75f;
+    /** Farther than this from the core (hyperspace units) isn't "the usual areas". */
+    private static final float MAX_DISTANCE = 25000f;
+
+    private static long nextAsk;
+
+    private Homeworld() {
+    }
+
+    /** The new character took the own-faction start: a homeworld once we're connected. */
+    public static void want() {
+        Global.getSector().getPersistentData().put(WANT_KEY, Boolean.TRUE);
+        nextAsk = 0;
+    }
+
+    private static boolean wanted() {
+        return Boolean.TRUE.equals(Global.getSector().getPersistentData().get(WANT_KEY));
+    }
+
+    static boolean handles(JSONObject j) {
+        String e = j.optString("e");
+        return "homeworldask".equals(e) || "homeworld".equals(e);
+    }
+
+    /** A friend's game, connected: ask the host until it answers. */
+    static void frame(Session s, long now) {
+        if (s.getState() != Session.State.CONNECTED || s.getMyId() < 0 || !wanted()) return;
+        if (now - nextAsk < 0) return;
+        nextAsk = now + ASK_NANOS;
+        try {
+            s.sendWorldEvent(new JSONObject().put("e", "homeworldask").put("owner", me(s)).toString());
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't ask the host for our homeworld", e);
+        }
+    }
+
+    static void apply(JSONObject j) {
+        Session s = Session.get();
+        String owner = j.optString("owner", "");
+        if (owner.isEmpty()) return;
+        try {
+            if ("homeworldask".equals(j.optString("e"))) {
+                if (s.getState() == Session.State.HOSTING) answer(s, owner);
+                return;
+            }
+            if (s.getState() != Session.State.CONNECTED || !owner.equals(me(s)) || !wanted()) return;
+            if (j.optBoolean("none")) {
+                Global.getSector().getPersistentData().remove(WANT_KEY);
+                Global.getSector().getPersistentData().remove(StartLocation.TO_HOMEWORLD_KEY); // stays where it started
+                log.info("[MultiSector] the host found no planet for our homeworld");
+                s.notice("No free planet near the core for your homeworld. Found a colony yourself when you find one.");
+                return;
+            }
+            LocationAPI loc = FleetSync.findLocation(j.optString("loc"));
+            SectorEntityToken p = loc == null ? null : loc.getEntityById(j.optString("planet"));
+            if (!(p instanceof PlanetAPI) || p.getMarket() == null) {
+                log.warn("[MultiSector] our homeworld " + j.optString("planet") + " isn't in this copy of the world");
+                return; // asked again in a moment; the host keeps the same answer
+            }
+            Global.getSector().getPersistentData().remove(WANT_KEY);
+            if (!p.getMarket().isPlanetConditionMarketOnly()) {
+                Global.getSector().getPersistentData().remove(StartLocation.TO_HOMEWORLD_KEY);
+                log.warn("[MultiSector] our homeworld " + p.getName() + " is already a colony here");
+                s.notice("Your homeworld " + p.getName() + " is already someone's colony. Found one yourself instead.");
+                return;
+            }
+            found((PlanetAPI) p);
+        } catch (Exception e) {
+            log.warn("[MultiSector] homeworld message failed", e);
+        }
+    }
+
+    // ================================================================ host
+
+    private static void answer(Session s, String owner) throws Exception {
+        JSONObject all = reserved();
+        JSONObject mine = all.optJSONObject(owner);
+        if (mine == null) {
+            PlanetAPI p = pick(all);
+            if (p == null) {
+                log.info("[MultiSector] no planet free for " + owner + "'s homeworld");
+                s.sendWorldEvent(new JSONObject().put("e", "homeworld").put("owner", owner).put("none", true).toString());
+                return;
+            }
+            mine = new JSONObject().put("loc", FleetSync.locationId(p.getContainingLocation())).put("planet", p.getId())
+                    .put("name", p.getName());
+            all.put(owner, mine);
+            Global.getSector().getPersistentData().put(RESERVED_KEY, all.toString());
+            log.info("[MultiSector] " + owner + "'s homeworld: " + p.getName() + " in " + p.getContainingLocation().getName());
+            s.notice(owner + " started their own faction: their homeworld is " + p.getName() + ".");
+        }
+        s.sendWorldEvent(new JSONObject().put("e", "homeworld").put("owner", owner).put("loc", mine.optString("loc"))
+                .put("planet", mine.optString("planet")).toString());
+    }
+
+    private static JSONObject reserved() {
+        Object o = Global.getSector().getPersistentData().get(RESERVED_KEY);
+        try {
+            return o instanceof String ? new JSONObject((String) o) : new JSONObject();
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    /** The best free planet near the core, or null. */
+    private static PlanetAPI pick(JSONObject taken) {
+        java.util.Set<String> reservedIds = new java.util.HashSet<String>();
+        java.util.Iterator<?> it = taken.keys();
+        while (it.hasNext()) {
+            JSONObject r = taken.optJSONObject((String) it.next());
+            if (r != null) reservedIds.add(r.optString("planet"));
+        }
+        Vector2f core = coreCenter();
+        PlanetAPI best = null;
+        float bestScore = -Float.MAX_VALUE;
+        for (StarSystemAPI sys : Global.getSector().getStarSystems()) {
+            if (sys.hasTag(Tags.THEME_HIDDEN) || sys.hasTag(Tags.THEME_REMNANT) || sys.hasTag(Tags.THEME_UNSAFE)
+                    || sys.hasTag(Tags.SYSTEM_CUT_OFF_FROM_HYPER)) continue;
+            if (!Global.getSector().getEconomy().getMarkets(sys).isEmpty()) continue; // no neighbours, as Nexerelin does
+            float dist = Vector2f.sub(sys.getLocation(), core, null).length();
+            if (dist > MAX_DISTANCE) continue;
+            for (PlanetAPI p : sys.getPlanets()) {
+                if (p.isStar() || reservedIds.contains(p.getId())) continue;
+                MarketAPI m = p.getMarket();
+                if (m == null || !m.isPlanetConditionMarketOnly() || m.getHazardValue() > MAX_HAZARD) continue;
+                if (m.getMemoryWithoutUpdate().contains(ColonySync.OWNER)) continue;
+                float score = resources(m) - m.getHazardValue() * 100f - dist / 400f;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = p;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Where the core worlds are: the middle of the markets' systems. */
+    private static Vector2f coreCenter() {
+        float x = 0, y = 0;
+        int n = 0;
+        for (MarketAPI m : Global.getSector().getEconomy().getMarketsCopy()) {
+            LocationAPI l = m.getContainingLocation();
+            if (!(l instanceof StarSystemAPI)) continue;
+            x += ((StarSystemAPI) l).getLocation().x;
+            y += ((StarSystemAPI) l).getLocation().y;
+            n++;
+        }
+        return n == 0 ? new Vector2f() : new Vector2f(x / n, y / n);
+    }
+
+    private static float resources(MarketAPI m) {
+        float s = 0;
+        for (MarketConditionAPI c : m.getConditions()) {
+            String id = c.getId();
+            if (id.startsWith("farmland")) s += 25;
+            else if (id.startsWith("rare_ore")) s += 20;
+            else if (id.startsWith("ore")) s += 15;
+            else if (id.startsWith("organics") || id.startsWith("volatiles")) s += 10;
+            else if (Conditions.HABITABLE.equals(id)) s += 20;
+            else if (id.startsWith("ruins")) s += 5;
+        }
+        return s;
+    }
+
+    // ================================================================ friend
+
+    /** Our homeworld: founded the way the game founds a player's colony. */
+    private static void found(PlanetAPI planet) {
+        MarketAPI m = planet.getMarket();
+        m.setSize(3);
+        m.addCondition("population_3");
+        m.setFactionId(Factions.PLAYER);
+        m.setPlanetConditionMarketOnly(false);
+        if (m.hasCondition(Conditions.DECIVILIZED)) {
+            m.removeCondition(Conditions.DECIVILIZED);
+            m.addCondition(Conditions.DECIVILIZED_SUBPOP);
+        }
+        m.addIndustry(Industries.POPULATION);
+        m.addIndustry(Industries.SPACEPORT);
+        boolean farm = false, mine = false;
+        for (MarketConditionAPI c : m.getConditions()) {
+            if (c.getId().startsWith("farmland")) farm = true;
+            if (c.getId().startsWith("ore") || c.getId().startsWith("rare_ore")) mine = true;
+        }
+        if (farm) m.addIndustry(Industries.FARMING);
+        if (mine) m.addIndustry(Industries.MINING);
+        if (!m.hasSubmarket(Submarkets.LOCAL_RESOURCES)) m.addSubmarket(Submarkets.LOCAL_RESOURCES);
+        if (!m.hasSubmarket(Submarkets.SUBMARKET_STORAGE)) m.addSubmarket(Submarkets.SUBMARKET_STORAGE);
+        if (!m.hasSubmarket(Submarkets.SUBMARKET_OPEN)) m.addSubmarket(Submarkets.SUBMARKET_OPEN);
+        if (m.getSubmarket(Submarkets.SUBMARKET_STORAGE).getPlugin() instanceof StoragePlugin) {
+            ((StoragePlugin) m.getSubmarket(Submarkets.SUBMARKET_STORAGE).getPlugin()).setPlayerPaidToUnlock(true);
+        }
+        m.setSurveyLevel(MarketAPI.SurveyLevel.FULL);
+        for (MarketConditionAPI c : m.getConditions()) c.setSurveyed(true);
+        m.setAdmin(Global.getSector().getPlayerPerson());
+        m.setPlayerOwned(true);
+        Global.getSector().getEconomy().addMarket(m, true);
+        planet.setFaction(Factions.PLAYER);
+        if (planet.getStarSystem() != null) planet.getStarSystem().setEnteredByPlayer(true);
+        // As if the player had established it: ColonySync tags it as ours and sends it to the host; other mods hear too.
+        ListenerUtil.reportPlayerColonizedPlanet(planet);
+        StartLocation.homeworldFounded(planet); // a new character starts there
+        log.info("[MultiSector] founded our homeworld " + m.getName() + " in " + planet.getContainingLocation().getName());
+        Session.get().notice("Your faction's homeworld is " + m.getName() + " in " + planet.getContainingLocation().getName()
+                + ". It's on your intel map under Colonies.");
+    }
+
+    private static String me(Session s) {
+        return s.playerName(s.getMyId());
+    }
+}

@@ -100,6 +100,8 @@ public final class ProfileApplier {
         public boolean addOfficer;
         /** Officers a mod's start comes with (Nexerelin's Lieutenant and Commander), or 0. */
         public int officers;
+        /** Nexerelin's own-faction start: a homeworld colony once connected (multisector.sync.Homeworld). */
+        public boolean homeworld;
     }
 
     /**
@@ -189,6 +191,7 @@ public final class ProfileApplier {
         fd.syncIfNeeded();
 
         markApplied(downloadId);
+        if (flags.homeworld) multisector.sync.Homeworld.want();
         int ships = fd.getMembersListCopy().size();
         Global.getLogger(ProfileApplier.class).info("[MultiSector] new character \"" + n + "\": level " + stats.getLevel()
                 + ", " + ships + " ships, " + officers + " officers, " + (int) cargo.getCredits().get() + " credits");

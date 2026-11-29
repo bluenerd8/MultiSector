@@ -171,4 +171,14 @@ public final class Nex {
             return 0;
         }
     }
+
+    /** Where Nexerelin starts a new game for that faction (an entity id), or null. */
+    public static String spawnEntityId(String factionId) {
+        if (!enabled()) return null;
+        try {
+            return NexBridge.spawnEntityId(factionId);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 }

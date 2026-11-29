@@ -305,4 +305,11 @@ final class NexBridge {
     static int ngcStartingOfficers() {
         return exerelin.campaign.ExerelinSetupData.getInstance().numStartingOfficers;
     }
+
+    /** Nexerelin's start spawn point for a faction (an entity id, e.g. Avesta for the Association), or null. */
+    static String spawnEntityId(String factionId) {
+        exerelin.world.ExerelinCorvusLocations.SpawnPointEntry e =
+                exerelin.world.ExerelinCorvusLocations.getFactionSpawnPoint(factionId);
+        return e == null ? null : e.entityId;
+    }
 }

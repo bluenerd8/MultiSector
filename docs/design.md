@@ -1106,7 +1106,7 @@ Found in testing on 2026-11-29: the host closed their game and friends stayed in
 **Found 2026-11-29:** making a new character to join showed Nexerelin's world-generation pages. Nexerelin's rules replace the game's whole new-game flow (`BeginNewGameCreation` at score 999): intro pages, "Configure the Sector?" (size, factions, random core worlds, and the rest), then the faction to join, the starting fleet, rank and assets, and a background. In a join the world is the host's, so the sector pages did nothing there. Their changes were also saved to the friend's own Nexerelin defaults (`Nex_NGCSetupData save`, `saves/common/nex_setupData`), changing their next single-player game.
 
 - **`StartOptionsDialog` with Nexerelin** starts on a trigger no rule answers (`MultiSectorJoinCreation`). It then loads Nexerelin's values as its sector step would (`NGCGetExerelinDefaults`, through `NexBridge`) and fires `ExerelinNGCStep2`, the faction step. If that fails, it falls back to the full flow. A line says the world is the host's: the faction only picks the starting ships (no commission), officers come along, operatives don't.
-- **Hidden:** back to the sector set-up (`exerelinNGCOptionsBack`), and the custom, free and dev starts. They depend on a new world's own scripts. From 0.1.34 the own-faction start (`nex_NGCJoinOwnFaction`) is hidden too. If one of these is picked anyway (on another page of the list), the player is told it isn't offered, and the starts are shown again.
+- **Hidden:** back to the sector set-up (`exerelinNGCOptionsBack`), and the custom, free and dev starts. They depend on a new world's own scripts. If one of these is picked anyway (on another page of the list), the player is told it isn't offered, and the starts are shown again. The own-faction start was hidden in 0.1.34 (its soft lock was the paginated list below, not the start). From 0.1.35 it's offered again with a homeworld (section 44), along with the free start (own faction, no homeworld).
 - **Fix (0.1.34): no faction pick did anything** (2026-11-29 test: it went nowhere and soft-locked, with nothing in the log). Nexerelin's faction list is a paginated list (`Nex_NGCListFactions` extends `PaginatedOptionsPlus` extends the game's `PaginatedOptions`). It makes itself the dialog's plugin, and on a pick it fires `NewGameOptionSelected` only if `isNewGameDialog()`, which is `Global.getCurrentState() == TITLE`. Our dialog runs in the campaign, so it fired `DialogOptionSelected`, which no new-game rule answers. Its failsafe then took the dialog back, so every option did nothing.
   - **The fix:** our rule `multisector_joinCreationOption` in `mod/data/campaign/rules.csv` answers `DialogOptionSelected` only in the join dialog. It uses our command `MultiSector_JoinCreationOption`, in the game's own `com.fs.starfarer.api.impl.campaign.rulecmd` package so the rules find it. The command hands the pick to `StartOptionsDialog.fromPaginated`, which fires `NewGameOptionSelected`. It stands aside while our own fallback to `DialogOptionSelected` runs (`passesPaginatedPicks`), so a mod's own dialog rule still gets its options.
   - **The log follows each step:** "new character: dialog open", then "picked <option>" (the panel buttons included), "no options left after ..." and "choices done after ...".
@@ -1114,6 +1114,31 @@ Found in testing on 2026-11-29: the host closed their game and friends stayed in
 - **The rank's level comes along.** Lieutenant and Commander add XP to the start's character, and the game levels it up as XP is added (`CharacterStats.levelUpIfNeeded`, for any character). Nexerelin adds the story points itself. `ProfileApplier.applyCreation` used to reset to level 1; now it takes the level, XP, skill points and story points from the start's character. A vanilla start is level 1 with none, as before.
 - **Officers come along:** Nexerelin's count (`ExerelinSetupData.numStartingOfficers`, set by each rank) or the vanilla start's one. They go on ships other than the flagship, then wait in the fleet. Operatives aren't made (a friend's Nexerelin agents are removed from a copy anyway).
 - **The dialog's leftovers are removed** from the player fleet's memory: every key it added, Nexerelin's included (`$playerFaction`, `$corvusMode` and the like), as well as the `$ngc` flags.
+
+## 44. Own-faction start for a joining player: a homeworld picked by the host (0.1.35)
+
+In a real new game, Nexerelin's "Own faction" start gives the player a homeworld: `ExerelinProcGen.generate(true)` picks the best uncolonised planet near the core and makes it a player colony. That can't be run as it is in a shared world. It's seeded by the world's seed, so every friend would get the same planet, perhaps one already someone's. And nothing would put the colony in the host's save. `Homeworld` does it the multiplayer way:
+
+- **The join dialog** offers "Own faction" again (and the free start, which has no homeworld). Finishing with `$playerFaction` = `player`, not the free start, sets `$multisector_wantHomeworld` on the copy (`ProfileApplier.StartFlags.homeworld`).
+- **Once connected,** the friend's game asks the host (`{"e":"homeworldask","owner"}`, every 10 s until answered).
+- **The host picks and reserves the planet** (`multisector_homeworlds` in its save, owner to planet, so asking again gets the same one and nobody else gets it). It answers `{"e":"homeworld","owner","loc","planet"}`, or `"none":true`.
+  - **Allowed:** an uncolonised planet (condition-only market, no `$multisector_owner`, not reserved), hazard at most 175%. It must be in a system with no markets (no neighbours, as Nexerelin does by default), within 25,000 units of the middle of the core worlds' systems. Hidden, Remnant, unsafe and cut-off systems are left out.
+  - **Score:** resources (farmland +25, rare ore +20, ore +15, organics and volatiles +10, habitable +20, ruins +5), minus hazard × 100, minus distance / 400.
+- **The friend's game founds it** as the game founds a player's colony:
+  - **Population:** size 3, Population and Infrastructure, a spaceport, and farming or mining where the planet has farmland or ore.
+  - **Markets:** local resources, storage (open) and the open market, with the player as administrator.
+  - **Survey and system:** the planet fully surveyed and its system marked visited.
+  - **Then** `ListenerUtil.reportPlayerColonizedPlanet` runs. `ColonySync` tags the colony as theirs and carries it to the host's save and to every game, as with any colony they found (sections 33 and 34).
+- **Not done:** Nexerelin's care package (supplies in pods at the homeworld), its extra starting industries, and setting it as Nexerelin's player HQ.
+
+## 45. A new character starts at their faction's home (0.1.35)
+
+Before, a joining player's new character started wherever the host's fleet was in the save. A copy's player fleet is the host's, moved nowhere. Now, with Nexerelin, `StartLocation` places them as Nexerelin starts a new game (`StartSetupPostTimePass.handleStartLocation`):
+- **Joining a faction** (or a random one): that faction's spawn point (`ExerelinCorvusLocations.getFactionSpawnPoint`, e.g. Avesta for the Association), if that faction still holds it in the host's world. Otherwise one of its markets, the bigger the likelier.
+- **Own faction:** at first a market that isn't hostile. Once the host has picked the homeworld and the friend's game has founded it (section 44), the fleet moves there (`$multisector_startAtHomeworld`). If there's no free planet, it stays where it started.
+- **Free start, or no market of the faction:** a market that isn't hostile, the bigger the likelier.
+- **Never** hidden markets, a player's colony (anyone's), or a system tagged `do_not_respawn_player_in`.
+- **The fleet moves** once no dialog, menu or battle is open, and the player is told where they start. An imported character still goes back where they left off (section 22). Without Nexerelin, nothing changes.
 
 ## Still to do (roadmap)
 

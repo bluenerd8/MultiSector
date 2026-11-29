@@ -203,6 +203,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
                 nextLook = now + 2_000_000_000L;
                 sendLook(s, now);
             }
+            Homeworld.frame(s, now);
             if (isHost(s) && now - nextCaptains >= 0) {
                 nextCaptains = now + CAPTAINS_NANOS;
                 sendCaptains(s, false);
@@ -1004,10 +1005,14 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
     static boolean handles(JSONObject j) {
         String e = j.optString("e");
         return "colony".equals(e) || "colonygone".equals(e) || "colonytaken".equals(e) || "colonyhit".equals(e)
-                || "colonydeciv".equals(e) || "captains".equals(e) || "captainlook".equals(e);
+                || "colonydeciv".equals(e) || "captains".equals(e) || "captainlook".equals(e) || Homeworld.handles(j);
     }
 
     static void apply(JSONObject j) {
+        if (Homeworld.handles(j)) {
+            Homeworld.apply(j); // an own-faction start's homeworld
+            return;
+        }
         try {
             String e = j.optString("e");
             Session s = Session.get();

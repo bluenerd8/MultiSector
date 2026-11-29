@@ -44,9 +44,7 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
     private static final String[] HIDDEN_OPTIONS = {"ngcRandom", "ngcRandomExt1", "ngcRandomExt2", "ngcRandomExt3",
             "ngcDevStart", "ngcDevStart2",
             // Nexerelin: back to its sector set-up, and starts that need a new world's own scripts
-            "exerelinNGCOptionsBack", "nex_NGCCustomStart", "nex_NGCFreeStart", "nex_NGCDevStart", "nex_NGCDevStartFast",
-            // and your own faction: its fleet step froze friends' games (0.1.33 test); joining a faction works
-            "nex_NGCJoinOwnFaction"};
+            "exerelinNGCOptionsBack", "nex_NGCCustomStart", "nex_NGCDevStart", "nex_NGCDevStartFast"};
     /** Our own first trigger when Nexerelin runs the new-game flow: no rule answers it, so nothing of a new world shows. */
     private static final String NEX_START = "MultiSectorJoinCreation";
 
@@ -61,6 +59,8 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
     private boolean finished;
     /** For the log: the last choice seen, and whether any options were left last frame. */
     private String lastPicked;
+    /** The start picked at Nexerelin's faction step was a free start (own faction, no homeworld). */
+    private boolean freeStart;
     private boolean hadOptions = true;
     private static final org.apache.log4j.Logger log = Global.getLogger(StartOptionsDialog.class);
     /** The player fleet's memory keys before the dialog: the new-game rules' leftovers are the rest. */
@@ -113,7 +113,9 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
             // Straight to Nexerelin's character steps: faction, starting fleet, rank and assets.
             dialog.getTextPanel().addPara("Your character for the host's world. The world itself is the host's, "
                     + "so Nexerelin's sector settings don't apply here, and the faction you pick chooses your "
-                    + "starting ships: it doesn't give you a commission. Officers come along; operatives don't.");
+                    + "starting ships: it doesn't give you a commission. Officers come along; operatives don't. "
+                    + "Your own faction comes with a homeworld colony, on a free planet the host's game picks, once "
+                    + "you're connected; the free start doesn't.");
             if (!multisector.nex.Nex.ngcDefaults(dialog, getMemoryMap()) || !fireBest("ExerelinNGCStep2")) {
                 fireBest("BeginNewGameCreation"); // Nexerelin's steps didn't start: its full flow, as before
             }
@@ -213,6 +215,8 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
     private void noteChoice(String id) {
         if (id.equals(lastPicked)) return;
         lastPicked = id;
+        if (id.equals("nex_NGCFreeStart")) freeStart = true;
+        else if (id.startsWith("nex_NGCJoin") || id.equals("nex_NGCFullyRandomizedStart")) freeStart = false;
         log.info("[MultiSector] new character: picked " + id);
     }
 
@@ -238,11 +242,16 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
         flags.spacer = mem.getBoolean("$ngcSpacerSelected");
         flags.addOfficer = mem.getBoolean("$ngcAddOfficer");
         flags.officers = multisector.nex.Nex.ngcStartingOfficers(); // Nexerelin's Lieutenant and Commander starts
+        // Nexerelin's own-faction start (not the free start) comes with a homeworld, picked by the host.
+        flags.homeworld = multisector.nex.Nex.enabled() && "player".equals(mem.getString("$playerFaction")) && !freeStart;
+        // Where to start: the chosen faction's home, or the homeworld (Nexerelin); else where the save had the fleet.
+        String startFaction = multisector.nex.Nex.enabled() ? mem.getString("$playerFaction") : null;
         cleanMemory(mem);
 
         Session session = Session.get();
         try {
             session.notice(ProfileApplier.applyCreation(data, name, gender, portrait, flags, downloadId));
+            if (multisector.nex.Nex.enabled()) multisector.sync.StartLocation.place(startFaction, flags.homeworld);
             CharacterChooser.clearPending();
             if (host != null && !session.isActive()) {
                 session.join(host, port, name);
