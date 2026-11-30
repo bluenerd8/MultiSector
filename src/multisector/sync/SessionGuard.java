@@ -107,6 +107,17 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
      */
     public static void worldLoaded() {
         checkWorld();
+        // A friend loaded a save themselves (the game's Load menu, or quickload rebound) while still connected:
+        // the connection would carry on as if nothing happened, and the copy they loaded skips everything a load
+        // goes through: choosing their character in a fresh download (else they play as the host's captain), and
+        // the check for an old copy. So they leave the session first; AutoConnect then treats this load like any.
+        Session st = Session.get();
+        if (st.getState() == Session.State.CONNECTED || st.getState() == Session.State.CONNECTING) {
+            log.info("[MultiSector] a save was loaded while connected to the host: leaving, then joining afresh");
+            st.stop();
+            st.notice("You loaded a save while connected: rejoining the host's world from it. If it's an old copy, "
+                    + "you'll be offered a fresh one.");
+        }
         epoch = newEpoch();
         String from = Global.getSector().getMemoryWithoutUpdate().getString(SAVE_ID_KEY);
         loadedFrom = from == null ? "" : from;
@@ -459,6 +470,13 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
 
     /** Our character as it is now in this world, for the character chooser next time we join it. */
     static void exportCharacter(String why) {
+        // Only a copy with our character in it. A fresh download, before the character chooser, has the host's
+        // captain as the player: exporting that would make the host's character ours (seen 1 Dec: "chuky").
+        if (Session.get().getState() != Session.State.HOSTING
+                && (multisector.character.ProfileApplier.appliedFor() == null || multisector.ui.CharacterChooser.isPending())) {
+            log.info("[MultiSector] not exporting (" + why + "): no character of ours in this copy yet");
+            return;
+        }
         try {
             String summary = CharacterExporter.export(CharacterExporter.worldFile(Global.getSector().getSeedString()));
             log.info("[MultiSector] exported our character (" + why + "): " + summary);

@@ -88,6 +88,15 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
         JSONObject inSave = chars.get(i);
         boolean pc = local != null && (pcChosen() || inSave == local);
         JSONObject world = pc ? local : inSave;
+        // Before a character is chosen, the player in a fresh copy is the host's captain. One of "ours" with that
+        // very name is the host's, exported by mistake (an older build did that): never brought in unasked.
+        String hostCaptain = Global.getSector().getPlayerPerson() == null ? ""
+                : Global.getSector().getPlayerPerson().getNameString().trim();
+        if (!hostCaptain.isEmpty() && hostCaptain.equalsIgnoreCase(exportName(world))) {
+            Global.getLogger(CharacterChooser.class).warn("[MultiSector] the character to bring back is named like the "
+                    + "host's captain (" + hostCaptain + "): asking instead");
+            return false;
+        }
         autoShown = true;
         String name = exportName(world);
         if (name.isEmpty()) name = pendingName == null ? "Captain" : pendingName;

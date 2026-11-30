@@ -1278,6 +1278,21 @@ Continue never loaded the download; everyone used Load. The game doesn't pick th
 - **Its progress shows under the buttons,** and "Join the host's world" lights up when it's ready.
 - **When it shows:** while the launcher's last session is a join from the last 24 hours. It's off while a download is under way, and for 15 s after a click.
 
+## 55. From the second 1 Dec test: loading while connected, the host's captain exported as a friend's, the main menu crash
+
+**Loading a save while connected.** Since friends' copies aren't saved (0.1.48), every MultiSector copy a friend can load is a clean download. That holds the host's captain until the character chooser swaps theirs in.
+- **What happened:** Febs loaded one from the game's Load menu while still connected. The connection carried on (same world), so `AutoConnect` didn't run its join (already connected) and the chooser never opened: they played as the host's captain.
+- **Worse, the mod exported that character as theirs** ("exported our character (for the host's save): chuky"), to the PC and to the host's save. The next fresh copy then brought "chuky" back as theirs ("imported character chuky").
+- **Fixes:**
+  - **Leave first.** `SessionGuard.worldLoaded` (the first thing on every load): a friend who loads any save while connected leaves the session. `AutoConnect` then treats the load like any other: a clean download gets the chooser, and a copy they saved gets the old-copy check on connecting.
+  - **Export only our own character.** `SessionGuard.exportCharacter` (every export, and so every send to the host's save) does nothing in a friend's copy without their character in it: no character applied (`ProfileApplier.appliedFor`), or the chooser still pending.
+  - **Never auto-bring the host's captain.** `CharacterChooser.bringBack` won't bring in a character named like the copy's current player, who before the chooser is the host's captain. It opens the chooser instead.
+  - **Recovery for Febs:** the launcher's Restore character... has their character from before each join.
+
+**The main menu crash.** "Join the host's world" (0.1.48) was drawn by hand and loaded the world from inside the main menu battle's update. The rest of that frame then ran another mod's combat plugin (GraphicsLib's `ThreatInjector`) against the half-loaded world: a NullPointerException, and the game closed.
+- **Now `MenuStatus` is a real game panel** (`createCustom`, added to the screen panel, top right) with game buttons. They're clicked through the UI's own input, as the main menu's own buttons are, so the load starts where Continue's does.
+- **Same contents as before:** "Join the host's world", "Get a fresh copy", and the launcher's line under them.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
