@@ -86,8 +86,31 @@ public final class ProfileApplier {
     /** Brings in the exported character, optionally renamed. Returns a message for the player. */
     public static String applyImport(JSONObject export, String name, String downloadId) throws Exception {
         String msg = new CharacterImporter().apply(export, name);
+        setCharacterId(export.optString("characterId", "")); // the same character, wherever it's brought in
         markApplied(downloadId);
         return msg;
+    }
+
+    // ================================================================ which character
+
+    private static final String CHARACTER_ID_KEY = "multisector_characterId";
+
+    /**
+     * This copy's player character's own id: made once when the character is made, carried in every export,
+     * and kept with it in the host's save. It's how a character is told apart from the others there (not by
+     * the player's name, which anyone can change).
+     */
+    public static String characterId() {
+        Object o = Global.getSector().getPersistentData().get(CHARACTER_ID_KEY);
+        if (o instanceof String && !((String) o).isEmpty()) return (String) o;
+        return setCharacterId("");
+    }
+
+    /** Sets it (a new one if empty) and returns it. */
+    static String setCharacterId(String id) {
+        if (id == null || id.isEmpty()) id = java.util.UUID.randomUUID().toString();
+        Global.getSector().getPersistentData().put(CHARACTER_ID_KEY, id);
+        return id;
     }
 
     // ========================================================= new character
@@ -190,6 +213,7 @@ public final class ProfileApplier {
         fd.setSyncNeeded();
         fd.syncIfNeeded();
 
+        setCharacterId(""); // a new character: its own id
         markApplied(downloadId);
         if (flags.homeworld) multisector.sync.Homeworld.want();
         int ships = fd.getMembersListCopy().size();

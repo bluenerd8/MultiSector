@@ -64,6 +64,7 @@ public final class CharacterExporter {
         root.put("exportedAt", System.currentTimeMillis());
         root.put("gameVersion", Global.getSettings().getVersionString());
         root.put("sourceWorld", Global.getSector().getSeedString());
+        root.put("characterId", ProfileApplier.characterId()); // which character this is, in the host's save
         JSONArray mods = new JSONArray();
         for (ModSpecAPI m : Global.getSettings().getModManager().getEnabledModsCopy()) mods.put(m.getId());
         root.put("mods", mods);

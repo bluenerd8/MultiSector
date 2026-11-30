@@ -428,6 +428,7 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         try {
             String summary = CharacterExporter.export(CharacterExporter.worldFile(Global.getSector().getSeedString()));
             log.info("[MultiSector] exported our character (" + why + "): " + summary);
+            CharacterVault.exported(); // and to the host's save
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't export our character (" + why + ")", e);
         }

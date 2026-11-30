@@ -1160,6 +1160,30 @@ Before, a joining player's new character started wherever the host's fleet was i
 - **Tabbing out ended the host's session.** A game that isn't focused runs no frames, so the 90-second "no world frame" check stopped hosting. That check is off now. The main menu ends a session at once (`worldClosed`), and friends see the connection close when the host's game quits.
 - **Opening a tab mid-flight froze your fleet after a moment.** The world waited while nobody was on the map (`holdWhileEveryoneBusy`), and a menu didn't count as on the map, though fleets keep flying in menus. Now a menu (`FleetState.MENU`, and the host's own `ClockSync.inMenu`) counts as on the map. Dialogs and battles still hold the world.
 
+## 48. Friends' characters kept in the host's save, backups, host autosave
+
+**Why.** A friend's character lived only on their PC. When the host loaded an older save, the world went back but the friends didn't, so they kept credits and ships from a future the world no longer had.
+
+- **Which character is which: its own id.** Every character gets a `characterId` (a random id) when it's made: new (`applyCreation`) or brought in without one. It's kept in the copy's persistent data, written into every export (`CharacterExporter`), and carried along when that export is brought into a world (`applyImport`). Nothing about the player or their PC identifies a character, so a name change, a new PC or two players with the same name don't matter.
+- **The vault** (`CharacterVault`). A friend's game exports its character every 2 minutes (on the map, the first time as soon as they've joined) and on every save, and sends it to the host when it changed: `{"k":"chr","id","d"}`.
+  - **The host keeps the newest one** for each character id in the save's persistent data (`multisector_characters`, a map of plain strings), checked against its world seed, and notes who played it last (`lastPlayer`). So its next save has everyone.
+  - **Two players can't be the same captain at once.** The host remembers which connected player is playing each character this session. Another player sending the same character is refused (`{"k":"chrno","by","name"}`): their game says who has it and disconnects, so they can pick another.
+  - **A dropped connection** sends the character again on the next connection.
+  - **Names are unique per session** (`Session`): the host refuses a player using the host's name, or another connected player's from a different address. The same name from the same address is a reconnect, as before. Contacts and blueprints (`WorldBound`) are still filed by player name.
+- **Joining: the character selector** (`CharacterChooser`, the in-game "Choose your character" window, because only the game opens the save).
+  - **"Characters in this world (N)"** lists every character in the host's save, newest first, plus this PC's own if the save doesn't have it yet. Each line has the name, level, who last played it and when, and the picked one's details sit on the right. "Use my exported character" and "New character" are as before.
+  - **Pre-picked:** this PC's own character (by id), else the one this player name played last (a new PC), else nothing.
+  - **The host's save's copy wins,** so a rewind rewinds the player too. If this PC has a newer copy of the same character (more than 5 s later), a box uses that instead.
+  - **"Bring my character back without asking"** brings in the pre-picked one, and opens the selector when there's nothing clearly theirs.
+  - **Picking is on trust:** anyone can pick any character. Only playing one at the same time as someone else is stopped.
+- **Backups** (launcher, `CharacterBackups`). Before each join, every world character file that changed is copied to `saves/common/multisector_backups` (the last 5 per world). **Restore character...** puts one back, backing up the current one first, and flags it (`multisector_use_pc_character`) so the next join uses this PC's copy once over the host's.
+- **Older downloads deleted.** After a download, the launcher deletes other download folders (`save_MultiSector_*`) of the same world. That's earlier downloads, or downloads from a host who used another name, so the Load list has one copy. Characters aren't in those folders.
+- **Host autosave** (`hostAutosaveMinutes`, default 10, 0 = off). It saves every N minutes while friends are on, on the map only; a dialog or menu pushes it back 15 s. A save for a joining friend resets the timer. This keeps fresh copies, and the characters in them, recent.
+- **Not yet tested:**
+  - The host loading an older save brings friends back to their characters as of then.
+  - A new PC finds its character in the selector (pre-picked by player name). A second player picking a character someone is on as gets "X is already playing ..." and is disconnected.
+  - Restore character... is used once and then the host's copy wins again.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

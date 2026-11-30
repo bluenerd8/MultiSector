@@ -32,7 +32,11 @@ public class HostSaver implements CampaignInputListener {
         if (session.getState() != Session.State.HOSTING) return;
         if (!ClockSync.isMapView()) return;
         Session.SaveRequest r = session.pollSaveRequest();
-        if (r == null) return;
+        if (r == null) {
+            autosave(session);
+            return;
+        }
+        nextAutosave = 0; // this save counts
 
         if (MultiSectorConfig.isHoldWhileJoining()) {
             // ClockSync pauses this game too on its next frame. Pausing here directly
@@ -51,6 +55,36 @@ public class HostSaver implements CampaignInputListener {
         }
         Global.getLogger(HostSaver.class).info("[MultiSector] fresh save for " + r.friend + ": " + saved);
         r.complete(saved, saved ? "saved" : "the game couldn't save just now");
+    }
+
+    private long nextAutosave;
+
+    /** Every few minutes while friends are on (on the map, so never mid-dialog or mid-battle). */
+    private void autosave(Session session) {
+        int minutes = MultiSectorConfig.getHostAutosaveMinutes();
+        long now = System.nanoTime();
+        if (minutes <= 0 || session.getPlayers().size() < 2) {
+            nextAutosave = 0;
+            return;
+        }
+        if (nextAutosave == 0) {
+            nextAutosave = now + minutes * 60_000_000_000L;
+            return;
+        }
+        if (now - nextAutosave < 0) return;
+        nextAutosave = now + minutes * 60_000_000_000L;
+        if (Global.getSector().getCampaignUI().isShowingDialog() || Global.getSector().getCampaignUI().isShowingMenu()) {
+            nextAutosave = now + 15_000_000_000L; // soon after it closes
+            return;
+        }
+        boolean saved;
+        try {
+            saved = Global.getSector().getCampaignUI().cmdSave();
+        } catch (RuntimeException e) {
+            Global.getLogger(HostSaver.class).warn("[MultiSector] autosave with friends on failed", e);
+            saved = false;
+        }
+        Global.getLogger(HostSaver.class).info("[MultiSector] autosave with friends on (every " + minutes + " min): " + saved);
     }
 
     public void processCampaignInputPreFleetControl(List<InputEventAPI> events) {

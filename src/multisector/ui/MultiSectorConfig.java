@@ -17,6 +17,7 @@ public final class MultiSectorConfig {
     private static int port = NetConfig.DEFAULT_PORT;
     private static boolean showHintOnLoad = true;
     private static boolean holdWhileJoining = true;
+    private static int hostAutosaveMinutes = 10;
     private static boolean syncNpcFleets = true;
     private static boolean moveFleetsDuringHostDialogs = true;
     private static boolean showPlayersHud = true;
@@ -68,6 +69,7 @@ public final class MultiSectorConfig {
             port = p > 0 && p < 65536 ? p : NetConfig.DEFAULT_PORT;
             showHintOnLoad = json.optBoolean("showHintOnLoad", true);
             holdWhileJoining = json.optBoolean("holdWhileJoining", true);
+            hostAutosaveMinutes = Math.max(0, json.optInt("hostAutosaveMinutes", 10));
 
             syncNpcFleets = json.optBoolean("syncNpcFleets", true);
             moveFleetsDuringHostDialogs = json.optBoolean("moveFleetsDuringHostDialogs", true);
@@ -125,6 +127,9 @@ public final class MultiSectorConfig {
     public static boolean isShowHintOnLoad() { return showHintOnLoad; }
     /** Host: pause the shared world from a friend's download until they connect. */
     public static boolean isHoldWhileJoining() { return holdWhileJoining; }
+
+    /** Host: save every this many minutes while friends are on (0: never). */
+    public static int getHostAutosaveMinutes() { return hostAutosaveMinutes; }
     /** In a star system shared with the host, show the host's NPC fleets instead of this game's own. */
     public static boolean isSyncNpcFleets() { return syncNpcFleets; }
     /** Host: keep NPC fleets in the host's system moving for friends while the host is in a dialog. */

@@ -14,6 +14,9 @@
 	# they downloaded. Unpausing stops the wait early. After 10 minutes the
 	# game carries on by itself.
 	"holdWhileJoining":true,
+	# Host: save every this many minutes while friends are on, on the map only (0 = off).
+	# Keeps friends' fresh copies quick and their characters in your save.
+	"hostAutosaveMinutes":10,
 
 	# In a star system you share with the host, show the host's NPC fleets
 	# (patrols, traders, pirates) instead of your game's own. Each player's

@@ -1006,6 +1006,17 @@ public final class Session {
                         notices.add(name + " reconnected");
                     }
                 }
+                // A name is who a player is in the host's save (their character, contacts and blueprints are kept
+                // under it), so two players can't share one. The same name from the same PC is a reconnect, above.
+                boolean taken = name.equalsIgnoreCase(localName);
+                for (Conn other : conns) {
+                    if (!other.replaced && other.name.equalsIgnoreCase(name)
+                            && !other.socket.getInetAddress().equals(s.getInetAddress())) taken = true;
+                }
+                if (taken) {
+                    reject(s, "The name \"" + name + "\" is already in use in this session. Pick another in the launcher.");
+                    return;
+                }
                 if (conns.size() + 1 >= MAX_PLAYERS) {
                     reject(s, "Server full (" + MAX_PLAYERS + " players).");
                     return;

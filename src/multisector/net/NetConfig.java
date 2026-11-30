@@ -31,6 +31,9 @@ public final class NetConfig {
      */
     public static final int MAX_DATAGRAM = 1200;
 
+    /** The launcher restored a character: this PC's copy wins once over the host's save's (common file). */
+    public static final String USE_PC_CHARACTER_FILE = "multisector_use_pc_character";
+
     /** Largest TCP frame we accept, to stop a bad length prefix allocating gigabytes. */
     public static final int MAX_FRAME = 8 * 1024 * 1024;
 

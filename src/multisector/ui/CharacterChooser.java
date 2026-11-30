@@ -81,20 +81,28 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
 
     /** Your character from your last session in this world, brought in without asking. False if there isn't one. */
     private static boolean bringBack() {
-        JSONObject world = ProfileApplier.readWorldExport();
-        if (world == null) return false;
+        JSONObject local = ProfileApplier.readWorldExport();
+        List<JSONObject> chars = worldCharacters(local);
+        int i = defaultPick(chars, local);
+        if (i < 0) return false; // nothing that's clearly ours: the chooser asks
+        JSONObject inSave = chars.get(i);
+        boolean pc = local != null && (pcChosen() || inSave == local);
+        JSONObject world = pc ? local : inSave;
         autoShown = true;
         String name = exportName(world);
         if (name.isEmpty()) name = pendingName == null ? "Captain" : pendingName;
         try {
             Session.get().notice(ProfileApplier.applyImport(world, name, pendingDownloadId));
+            pcUsed();
         } catch (Exception e) {
             Global.getLogger(CharacterChooser.class).warn("[MultiSector] couldn't bring back our character", e);
             autoShown = false; // show the chooser instead
             return false;
         }
-        Session.get().notice("Welcome back, " + name + ": your character from last time. To choose each time instead, "
-                + "press F8 and switch off \"Bring my character back\".");
+        boolean newer = !pc && local != null && id(local).equals(id(inSave)) && newer(local, inSave);
+        Session.get().notice("Welcome back, " + name + ": your character " + (pc ? "as this PC last saved them"
+                : "as the host's save has them") + ". To choose each time instead, press F8 and switch off \"Bring my "
+                + "character back\"." + (newer ? " (This PC had a newer one; the launcher's Restore character... keeps it.)" : ""));
         joinNow(name);
         return true;
     }
@@ -127,8 +135,15 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
     private final List<TooltipMakerAPI> elements = new ArrayList<TooltipMakerAPI>();
     private TextFieldAPI nameField;
 
-    /** Your character from your last session in this world, or null. */
-    private final JSONObject world = ProfileApplier.readWorldExport();
+    /** This PC's own copy of its character in this world (from its last session here), or null. */
+    private final JSONObject local = ProfileApplier.readWorldExport();
+    /** Every character the host's save has, and this PC's own if the save doesn't have it yet. */
+    private final List<JSONObject> worldChars = worldCharacters(local);
+    /** Which of them is picked (-1: none). The host's save's copy wins; a rewind rewinds the player too. */
+    private int pickIndex = defaultPick(worldChars, local);
+    /** Use this PC's newer copy of the picked character instead of the save's. */
+    private boolean usePc = local != null && pcChosen();
+    private JSONObject world = selected();
     /** The character you exported by hand (F8), or null. */
     private final JSONObject manual = ProfileApplier.readExport();
     /** Which of the two "import" means: world (true) or the manual export. */
@@ -190,12 +205,26 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
     private void onButton(String id) {
         rememberName();
         error = null;
-        if (id.equals("mode_world") && world != null) {
+        if (id.equals("mode_world") && !worldChars.isEmpty()) {
+            if (pickIndex < 0) pickIndex = 0;
+            world = selected();
             String exported = exportName(world);
             if (!exported.isEmpty()) nameText = exported;
             worldMode = true;
             export = world;
             importMode = true;
+        } else if (id.startsWith("pick_")) {
+            int i = Integer.parseInt(id.substring(5));
+            if (i >= 0 && i < worldChars.size()) {
+                pickIndex = i;
+                usePc = false;
+                world = selected();
+                String exported = exportName(world);
+                if (!exported.isEmpty()) nameText = exported;
+                worldMode = true;
+                export = world;
+                importMode = true;
+            }
         } else if (id.equals("mode_import") && manual != null) {
             if (!importMode || worldMode) {
                 String exported = exportName(manual);
@@ -203,6 +232,12 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
             }
             worldMode = false;
             export = manual;
+            importMode = true;
+        } else if (id.equals("pc_copy") && pcNewer()) {
+            usePc = !usePc;
+            world = selected();
+            export = world;
+            worldMode = true;
             importMode = true;
         } else if (id.equals("auto")) {
             GamePrefs.setAutoCharacter(!GamePrefs.isAutoCharacter());
@@ -242,6 +277,7 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
         String msg;
         try {
             msg = ProfileApplier.applyImport(export, name, pendingDownloadId);
+            pcUsed();
         } catch (Exception e) {
             Global.getLogger(CharacterChooser.class).warn("[MultiSector] character setup failed", e);
             Session.get().notice("couldn't set up your character: " + e.getMessage()
@@ -278,8 +314,9 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
         head.addPara("You're joining a MultiSector world. Your character and fleet replace the host's in your copy; "
                 + "the world itself stays exactly as the host has it.", gray, 6f);
         ButtonAPI back = null;
-        if (world != null) {
-            back = checkbox(head, "Continue as " + exportName(world), "mode_world", 230f, importMode && worldMode, 12f);
+        if (!worldChars.isEmpty()) {
+            back = checkbox(head, "Characters in this world (" + worldChars.size() + ")", "mode_world", 230f,
+                    importMode && worldMode, 12f);
         }
         ButtonAPI imp = checkbox(head, "Use my exported character", "mode_import", 230f, importMode && !worldMode,
                 back == null ? 12f : 0f);
@@ -293,7 +330,10 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
         nameField.setHandleCtrlV(true);
         nameField.setText(nameText);
         if (error != null) head.addPara(error, Misc.getNegativeHighlightColor(), 6f);
-        if (world != null) {
+        if (pcNewer() && importMode && worldMode) {
+            checkbox(head, "Use this PC's newer copy instead (" + when(local) + ")", "pc_copy", 420f, usePc, 6f);
+        }
+        if (!worldChars.isEmpty()) {
             ButtonAPI auto = checkbox(head, "Next time, bring my character back without asking", "auto", 420f,
                     GamePrefs.isAutoCharacter(), 6f);
             auto.setChecked(GamePrefs.isAutoCharacter());
@@ -305,14 +345,41 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
     }
 
     private void buildImport(Color hl, Color gray) {
-        TooltipMakerAPI t = panel.createUIElement(WIDTH, HEIGHT - HEADER_H - 10f, true);
+        float x = 0f, w = WIDTH;
+        if (worldMode && !worldChars.isEmpty()) {
+            // Left: every character in this world; the player picks theirs.
+            TooltipMakerAPI list = panel.createUIElement(LEFT_W, HEIGHT - HEADER_H - 10f, true);
+            list.addPara("Pick your character:", hl, 0f);
+            for (int i = 0; i < worldChars.size(); i++) {
+                JSONObject c = worldChars.get(i);
+                JSONObject ch = c.optJSONObject("character");
+                String label = exportName(c) + ", level " + (ch == null ? 1 : ch.optInt("level", 1));
+                checkbox(list, label, "pick_" + i, LEFT_W - 10f, i == pickIndex, i == 0 ? 6f : 2f);
+                String who = c == local ? "on this PC only so far" : "last played by " + c.optString("lastPlayer", "?");
+                list.addPara(who + ", " + when(c), gray, 1f);
+            }
+            add(list, 0f, HEADER_H);
+            x = LEFT_W + 20f;
+            w = WIDTH - x;
+        }
+        TooltipMakerAPI t = panel.createUIElement(w, HEIGHT - HEADER_H - 10f, true);
         if (export == null) {
-            t.addPara("No exported character found. Load your own save, press F8 and click Export character, "
-                    + "then load this world again.", gray, 10f);
-            add(t, 0f, HEADER_H);
+            t.addPara(worldMode ? "Pick a character on the left." : "No exported character found. Load your own save, "
+                    + "press F8 and click Export character, then load this world again.", gray, 10f);
+            add(t, x, HEADER_H);
             return;
         }
-        if (worldMode) t.addPara("Your character as you left them at your last session in this world.", hl, 10f);
+        if (worldMode) {
+            JSONObject inSave = pickIndex >= 0 ? worldChars.get(pickIndex) : null;
+            boolean fromHost = !usePc && inSave != null && inSave != local;
+            t.addPara(fromHost ? "As the host's save has them (" + when(world) + "). If the host went back to an older "
+                    + "save, they go back with the world." : "As this PC last saved them (" + when(world) + ").", hl, 10f);
+            if (fromHost && pcNewer()) {
+                t.addPara("This PC has a newer copy (" + when(local) + "): it may have things the host's world no longer "
+                        + "has. Tick the box above to use it anyway.", gray, 4f);
+            }
+            t.addPara("Pick only your own: if another player is on as this captain, the host turns you away.", gray, 4f);
+        }
         JSONObject ch = export.optJSONObject("character");
         String portrait = ch == null ? "" : ch.optString("portrait", "");
         if (loadSprite(portrait)) t.addImage(portrait, 128f, 128f, 10f);
@@ -354,7 +421,7 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
                     + ". Anything from them is left behind.", Misc.getNegativeHighlightColor(), 10f);
         }
         t.addPara("Colonies, reputation and story progress from your own save don't come along.", gray, 10f);
-        add(t, 0f, HEADER_H);
+        add(t, x, HEADER_H);
     }
 
     private void buildNew(Color hl, Color gray) {
@@ -430,6 +497,84 @@ public class CharacterChooser extends BaseCustomDialogDelegate implements Dialog
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /** Every character the host's save has (newest first), and this PC's own first if the save doesn't have it. */
+    private static List<JSONObject> worldCharacters(JSONObject local) {
+        List<JSONObject> out = new ArrayList<JSONObject>(multisector.sync.CharacterVault.characters());
+        if (local != null && indexOf(out, id(local)) < 0) out.add(0, local);
+        return out;
+    }
+
+    /**
+     * The one that's clearly ours, or -1: this PC's own character (by id), else the one this player name
+     * played last (a new PC). Anything else the player picks themselves.
+     */
+    private static int defaultPick(List<JSONObject> chars, JSONObject local) {
+        if (local != null) {
+            int i = indexOf(chars, id(local));
+            if (i >= 0) return i;
+        }
+        for (int i = 0; pendingName != null && i < chars.size(); i++) {
+            if (pendingName.trim().equalsIgnoreCase(chars.get(i).optString("lastPlayer", "").trim())) return i;
+        }
+        return -1;
+    }
+
+    private static int indexOf(List<JSONObject> chars, String id) {
+        if (id.isEmpty()) return -1;
+        for (int i = 0; i < chars.size(); i++) if (id.equals(id(chars.get(i)))) return i;
+        return -1;
+    }
+
+    private static String id(JSONObject export) {
+        return export == null ? "" : export.optString("characterId", "");
+    }
+
+    /** True if {@code a} was saved more than 5 s after {@code b}. */
+    private static boolean newer(JSONObject a, JSONObject b) {
+        return a.optLong("exportedAt") > b.optLong("exportedAt") + 5000;
+    }
+
+    /** The picked character: the host's save's copy, or this PC's own if that's what's used. */
+    private JSONObject selected() {
+        if (pickIndex < 0 || pickIndex >= worldChars.size()) return null;
+        JSONObject inSave = worldChars.get(pickIndex);
+        if (usePc && local != null && id(local).equals(id(inSave))) return local;
+        return inSave;
+    }
+
+    /** This PC has a newer copy of the picked character than the host's save. */
+    private boolean pcNewer() {
+        if (pickIndex < 0 || local == null) return false;
+        JSONObject inSave = worldChars.get(pickIndex);
+        return inSave != local && id(local).equals(id(inSave)) && newer(local, inSave);
+    }
+
+    /** The launcher restored this world's character: use this PC's copy this time. */
+    private static boolean pcChosen() {
+        try {
+            String w = Global.getSettings().readTextFileFromCommon(multisector.net.NetConfig.USE_PC_CHARACTER_FILE);
+            return w != null && w.trim().equals(multisector.character.CharacterExporter.worldFile(
+                    Global.getSector().getSeedString()).replace(".json", ""));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Done with the launcher's restore: next time, the host's save wins again. */
+    private static void pcUsed() {
+        try {
+            if (pcChosen()) Global.getSettings().writeTextFileToCommon(multisector.net.NetConfig.USE_PC_CHARACTER_FILE, "");
+        } catch (Exception ignored) {
+            // it stays chosen; harmless
+        }
+    }
+
+
+    private static String when(JSONObject export) {
+        long at = export == null ? 0 : export.optLong("exportedAt");
+        return at == 0 ? "unknown date" : new java.text.SimpleDateFormat("d MMM HH:mm").format(new java.util.Date(at));
     }
 
     private static String exportName(JSONObject export) {

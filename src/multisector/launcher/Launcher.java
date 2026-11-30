@@ -83,6 +83,7 @@ public final class Launcher {
     private final JTextArea hostInfo = new JTextArea(6, 50);
     private final JButton downloadButton = new JButton("Download save");
     private final JButton joinLaunchButton = new JButton("Join and launch");
+    private final JButton restoreCharacterButton = new JButton("Restore character...");
     /** Offered when the host runs another MultiSector build: installs theirs. */
     private final JButton matchButton = new JButton("Get the host's build");
     private String hostBuild = "";
@@ -301,6 +302,13 @@ public final class Launcher {
         };
         checkButton.addActionListener(check);
         addressField.addActionListener(check);
+        restoreCharacterButton.setToolTipText("Your character is backed up before each join (the last "
+                + CharacterBackups.KEEP + "). Put an earlier one back.");
+        restoreCharacterButton.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                restoreCharacter();
+            }
+        });
         downloadButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 downloadSave(false);
@@ -345,7 +353,8 @@ public final class Launcher {
                 row(matchButton, modsButton, restoreModsButton, waitButton),
                 label("2. It downloads their world (replacing any earlier download from them) and starts Starsector."),
                 row(downloadButton, progress),
-                label("3. Click Continue on the main menu. The game joins the host by itself."));
+                label("3. Click Continue on the main menu. The game joins the host by itself."),
+                row(restoreCharacterButton));
     }
 
     // =============================================================== hosting
@@ -844,6 +853,9 @@ public final class Launcher {
         background(new Runnable() {
             public void run() {
                 try {
+                    int backedUp = CharacterBackups.backupAll(game);
+                    if (backedUp > 0) log("Backed up your character (" + backedUp + ") before joining. "
+                            + "Restore character... brings back an earlier one.");
                     final long started = System.currentTimeMillis();
                     final LobbyClient.Result result = LobbyClient.download(game, info.address, name, new LobbyClient.Progress() {
                         long lastUi;
@@ -862,6 +874,7 @@ public final class Launcher {
                         }
                     });
                     final long elapsed = System.currentTimeMillis() - started;
+                    removeOldCopies(result.folder);
                     final String label = labelDownload(result.folder, info.hostName);
                     String[] hp = LobbyClient.splitAddress(info.address);
                     writeSession("join", hp[0], info.gamePort, name, info.characterName,
@@ -909,6 +922,49 @@ public final class Launcher {
                 }
             }
         });
+    }
+
+    /**
+     * Other downloaded copies of this same world (an earlier host name, or a
+     * folder the game saved a copy into) are deleted, so the game's Load list
+     * only has the current one. Characters aren't in them: they're kept apart.
+     */
+    private void removeOldCopies(File current) {
+        String seed = GameInstall.readSeed(current);
+        File[] dirs = current.getParentFile() == null ? null : current.getParentFile().listFiles();
+        if (seed.isEmpty() || dirs == null) return;
+        for (File d : dirs) {
+            if (d.equals(current) || !d.isDirectory() || !d.getName().startsWith(LobbyClient.SAVE_PREFIX)) continue;
+            if (!seed.equals(GameInstall.readSeed(d))) continue;
+            if (deleteTree(d)) log("Deleted an older copy of this world (" + d.getName() + ").");
+        }
+    }
+
+    private static boolean deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        return f.delete();
+    }
+
+    /** Puts an earlier character back: the game brings it in next time you join (or load) that world. */
+    private void restoreCharacter() {
+        List<CharacterBackups.Backup> all = CharacterBackups.list(game, null);
+        if (all.isEmpty()) {
+            JOptionPane.showMessageDialog(frame, "No character backups yet. One is made each time you join.",
+                    "Restore character", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Object pick = JOptionPane.showInputDialog(frame, "Put back which character? (Your current one is backed up first.)\n"
+                        + "It's used the next time you join, instead of the host's save's.",
+                "Restore character", JOptionPane.QUESTION_MESSAGE, null, all.toArray(), all.get(0));
+        if (pick == null) return;
+        try {
+            CharacterBackups.restore(game, (CharacterBackups.Backup) pick);
+            game.writeCommon(NetConfig.USE_PC_CHARACTER_FILE, ((CharacterBackups.Backup) pick).world); // wins once
+            log("Restored " + pick + ". Next time you join, the game brings this one in instead of the host's save's.");
+        } catch (IOException ex) {
+            error("Couldn't restore it: " + ex.getMessage());
+        }
     }
 
     // ================================================================ updates

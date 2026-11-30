@@ -115,6 +115,7 @@ public final class Social implements EveryFrameScript {
         Marks.send(s); // our colour and shape, to everyone
         pump(s, null);
         WorldBound.frame(s); // a friend's contacts and blueprints, kept in the host's save
+        CharacterVault.frame(s); // a friend's whole character, kept in the host's save too
         synchronized (pings) {
             long now = System.nanoTime();
             for (Iterator<Ping> it = pings.iterator(); it.hasNext(); ) if (now - it.next().until > 0) it.remove();
@@ -150,6 +151,10 @@ public final class Social implements EveryFrameScript {
                     if (engine == null) WarFleets.received(s, m.from, j); // the host's Nexerelin war fleets near us
                 } else if ("mt".equals(k)) {
                     if (engine == null) MissionTargets.received(m.from, m.fromName, j); // their mission targets here
+                } else if ("chr".equals(k)) {
+                    if (engine == null) CharacterVault.received(s, m, j); // a friend's character, for our save
+                } else if ("chrno".equals(k)) {
+                    CharacterVault.refused(s, m, j); // someone else is playing the character we picked
                 } else if ("wb".equals(k) || "wback".equals(k)) {
                     if (engine == null) WorldBound.received(s, m, k, j); // world-bound progress, kept by the host
                 }

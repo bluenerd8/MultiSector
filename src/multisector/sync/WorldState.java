@@ -102,6 +102,7 @@ public final class WorldState implements EveryFrameScript {
         BountyClaims.forget();
         HostBounties.forget();
         WorldBound.forget();
+        CharacterVault.forget();
     }
 
     public boolean isDone() {
