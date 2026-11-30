@@ -47,6 +47,7 @@ public class MultiplayerDialog extends BaseCustomDialogDelegate implements Dialo
     private static final String BTN_MENUS = "menus";
     private static final String BTN_AUTO_CHAR = "autochar";
     private static final String BTN_FRESH = "fresh";
+    private static final String BTN_SAVE = "savehost";
 
     /** Last address typed into Join, for this game session. Also saved per save file. */
     private static String lastJoinAddress = "";
@@ -166,6 +167,9 @@ public class MultiplayerDialog extends BaseCustomDialogDelegate implements Dialo
             localInfo = GamePrefs.isAutoCharacter()
                     ? "Joining a world again brings back your character from last time."
                     : "Joining a world again asks which character to bring.";
+        } else if (BTN_SAVE.equals(id)) {
+            multisector.sync.SessionGuard.askHostToSave();
+            localInfo = "Asked the host to save the world. F5 does the same.";
         } else if (BTN_FRESH.equals(id)) {
             close();
             multisector.sync.SessionGuard.freshCopyNow(); // to the main menu; the launcher fetches the world
@@ -312,6 +316,11 @@ public class MultiplayerDialog extends BaseCustomDialogDelegate implements Dialo
                 t.addPara("Something out of step? A fresh copy brings the host's world exactly as it is now.", gray, 8f);
             }
             t.addButton("Get a fresh copy", BTN_FRESH, BUTTON_W, BUTTON_H, 6f);
+            if (st == Session.State.CONNECTED) {
+                t.addButton("Save (the host saves)", BTN_SAVE, BUTTON_W + 40f, BUTTON_H, 6f);
+                t.addPara("The host's save is the world's: this asks them to save it, with your character in it. "
+                        + "F5 does the same.", gray, 4f);
+            }
             t.addPara("You go back to the main menu (your character is kept) and the MultiSector launcher downloads "
                     + "the host's world. Then click Continue. Keep the launcher open for this.", gray, 4f);
         }

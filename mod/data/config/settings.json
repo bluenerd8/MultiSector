@@ -1,7 +1,9 @@
 {
 	"plugins":{
 		# MultiSector: lets other players join your battles once the fighting starts
-		"multisector_JointCombat":"multisector.sync.JointCombatHook"
+		"multisector_JointCombat":"multisector.sync.JointCombatHook",
+		# MultiSector: the launcher's progress (waiting, downloading, ready) on the main menu
+		"multisector_MenuStatus":"multisector.ui.MenuStatus"
 	},
 
 	# MultiSector: no retirement. In a shared world one player's captain retiring would end

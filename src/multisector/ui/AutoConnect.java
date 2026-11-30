@@ -33,6 +33,7 @@ public final class AutoConnect {
             return; // no launcher session
         }
 
+        MenuStatus.clear(); // in a world now: the launcher's "click Continue" is done with
         String mode = s.optString("mode", "");
         String host = s.optString("host", "");
         int port = s.optInt("port", MultiSectorConfig.getPort());

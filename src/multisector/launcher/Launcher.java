@@ -69,8 +69,6 @@ public final class Launcher {
     private final JTextArea log = new JTextArea(7, 60);
 
     // host tab
-    private final DefaultListModel<GameInstall.SaveInfo> saveModel = new DefaultListModel<GameInstall.SaveInfo>();
-    private final JList<GameInstall.SaveInfo> saveList = new JList<GameInstall.SaveInfo>(saveModel);
     private final JButton hostButton = new JButton("Start hosting");
     private final JButton hostLaunchButton = new JButton("Host and launch");
     /** Last save hosted, so it's picked again next time. */
@@ -230,17 +228,6 @@ public final class Launcher {
     }
 
     private JComponent hostTab() {
-        saveList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        saveList.setVisibleRowCount(8);
-        refreshSaves();
-
-        JButton refresh = new JButton("Refresh");
-        refresh.addActionListener(new ActionListener() {
-            public void actionPerformed(ActionEvent e) {
-                refreshSaves();
-            }
-        });
-
         String address = shareAddress();
         JLabel addrLabel = new JLabel(address == null ? "No network address found."
                 : "Your address for friends:  " + address);
@@ -261,7 +248,7 @@ public final class Launcher {
             }
         });
         hostLaunchButton.setFont(hostLaunchButton.getFont().deriveFont(Font.BOLD));
-        hostLaunchButton.setToolTipText("Start hosting this save, make it the one Continue loads, and start Starsector");
+        hostLaunchButton.setToolTipText("Start hosting and start Starsector: load the save to play in the game");
         hostLaunchButton.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 hostAndLaunch();
@@ -269,12 +256,11 @@ public final class Launcher {
         });
 
         JPanel p = column(
-                label("1. Pick the save to play together. Friends get a fresh copy when they download."),
-                new JScrollPane(saveList),
-                row(refresh, label("Any save works, whichever MultiSector version (if any) it was last played with.")),
-                label("2. Click Host and launch, then Continue on the game's main menu. Send friends your address."),
+                label("1. Click Host and launch, and send friends your address."),
                 row(hostLaunchButton, Box.createHorizontalStrut(16), addrLabel, copy),
-                label("    Keep this window open while friends download. The game starts hosting once the save loads."),
+                label("2. In the game, load the save to play together (Continue, or Load). Any save works."),
+                label("    Friends wait in their launcher until your game has it loaded, then get a fresh copy of it."),
+                label("    Keep this window open while friends download."),
                 row(label("Or step by step:"), hostButton),
                 row(firewallLabel, firewallButton));
         firewallButton.setVisible(false);
@@ -359,16 +345,6 @@ public final class Launcher {
 
     // =============================================================== hosting
 
-    private void refreshSaves() {
-        saveModel.clear();
-        int pick = 0;
-        for (GameInstall.SaveInfo s : game.listSaves()) {
-            if (s.folder.getName().startsWith(LobbyClient.SAVE_PREFIX)) continue; // others' worlds
-            if (s.folder.getName().equals(lastSave)) pick = saveModel.size();
-            saveModel.addElement(s);
-        }
-        if (!saveModel.isEmpty()) saveList.setSelectedIndex(pick);
-    }
 
     private void toggleHosting() {
         if (server != null) {
@@ -376,20 +352,14 @@ public final class Launcher {
             server = null;
             hostButton.setText("Start hosting");
             hostLaunchButton.setEnabled(true);
-            saveList.setEnabled(true);
             log("Stopped sharing the save.");
-            return;
-        }
-        GameInstall.SaveInfo save = saveList.getSelectedValue();
-        if (save == null && !saveModel.isEmpty()) save = saveModel.getElementAt(0);
-        if (save == null) {
-            error("No saves yet: start a game in Starsector and save it once first.");
             return;
         }
         String name = myName();
         if (name == null) return;
         int port = NetConfig.DEFAULT_PORT;
-        final LobbyServer s = new LobbyServer(name, save, game.enabledMods(), port, new LobbyServer.Listener() {
+        // No save picked here: friends get whichever save the game loads and hosts, and wait until it has one.
+        final LobbyServer s = new LobbyServer(name, game.saves, game.enabledMods(), port, new LobbyServer.Listener() {
             public void log(final String line) {
                 Launcher.this.log(line);
             }
@@ -399,21 +369,19 @@ public final class Launcher {
         s.setLogShare(logShare);
         try {
             s.start();
-            writeSession("host", null, port, name, save.characterName, GameInstall.readSeed(save.folder), null);
+            writeSession("host", null, port, name, "", "", null);
         } catch (IOException e) {
             s.stop();
             error(e.getMessage());
             return;
         }
         server = s;
-        lastSave = save.folder.getName();
         savePrefs();
         hostButton.setText("Stop hosting");
         hostLaunchButton.setEnabled(false);
-        saveList.setEnabled(false);
-        log("Sharing \"" + save.label() + "\" (" + GameInstall.megabytes(save.sizeBytes) + ") on port "
-                + NetConfig.lobbyPort(port) + ". Friends can download it now.");
-        log("Next: Launch Starsector and load any save: the game hosts whatever you load, and friends get that.");
+        log("Hosting on port " + NetConfig.lobbyPort(port) + ". Friends can connect now; they wait until your game "
+                + "has a save loaded.");
+        log("Next: in Starsector, load the save to play (Continue or Load). The game hosts it, and friends get that.");
         log("If Windows asks to allow Java, tick Private AND Public.");
     }
 
@@ -444,7 +412,8 @@ public final class Launcher {
                             joinedAddress = address;
                             joinedName = name;
                             hostInfo.setText(describe(info, reach));
-                            downloadButton.setEnabled(true);
+                            // Only once their game has a save loaded: never an older save they didn't mean to share.
+                            downloadButton.setEnabled(info.gameHosting == 1);
                             checkButton.setEnabled(true);
                             modsButton.setVisible(!modsMatch(info));
                             savePrefs();
@@ -453,6 +422,7 @@ public final class Launcher {
                             if (!modsMatch(info) && !useHostMods(info)) {
                                 launchAfterDownload = false;
                                 joinLaunchButton.setEnabled(true);
+                                needYou("Your mods don't match the host's.");
                                 return;
                             }
                             if (info.gameHosting == 0) {
@@ -461,9 +431,8 @@ public final class Launcher {
                                 launchAfterDownload = false;
                                 forRejoin = false;
                                 joinLaunchButton.setEnabled(true);
-                                startWaiting(address, "The host's game isn't in their world yet. This window checks "
-                                        + "every few seconds, then downloads it and starts Starsector. (Download save "
-                                        + "gets their last save now instead.)");
+                                startWaiting(address, "The host's game hasn't loaded a save yet. This window checks "
+                                        + "every few seconds, then downloads the save they load and starts Starsector.");
                                 return;
                             }
                             downloadSave(!forRejoin);
@@ -475,9 +444,11 @@ public final class Launcher {
                             hostInfo.setText(e.getMessage());
                             checkButton.setEnabled(true);
                             joinLaunchButton.setEnabled(true);
+                            boolean wanted = launchAfterDownload || forRejoin;
                             launchAfterDownload = false;
                             forRejoin = false;
                             offerHostBuild(e);
+                            if (wanted) needYou("Couldn't reach the host: " + e.getMessage());
                         }
                     });
                 }
@@ -503,14 +474,9 @@ public final class Launcher {
     private void hostAndLaunch() {
         if (server == null) toggleHosting();
         if (server == null) return; // didn't start: the error is shown
-        GameInstall.SaveInfo save = saveList.getSelectedValue();
-        try {
-            if (save != null) GameInstall.touchSaveDate(save.folder); // the main menu's Continue loads it
-        } catch (IOException e) {
-            log("Couldn't make it the newest save (" + e.getMessage() + "); load it from the Load list instead.");
-        }
         launchGame();
-        log("When the main menu shows, click Continue. Your game starts hosting once the save loads.");
+        log("When the main menu shows, load the save to play (Continue loads the newest). Your game starts hosting "
+                + "once it loads, and friends' launchers download it then.");
     }
 
     private void joinAndLaunch() {
@@ -529,7 +495,9 @@ public final class Launcher {
                     .append(". The host should click \"Open it for friends\" in their launcher (or run tools\\firewall.cmd), "
                             + "and you should both be online in Hamachi.\n");
         } else if (info.gameHosting == 0) {
-            sb.append(" - their game isn't hosting yet. You can download now: your game waits for theirs.\n");
+            sb.append(" - their game hasn't loaded a save yet. Join and launch waits for it, then downloads the save "
+                    + "they load.\n");
+            return sb.toString();
         } else {
             sb.append('\n');
         }
@@ -694,6 +662,7 @@ public final class Launcher {
         waitButton.setVisible(true);
         log(why);
         hostInfo.append("\n\nWaiting for the host to be in their world...");
+        gameStatus("wait", "waiting for the host to load a save. It downloads by itself, then click Continue.");
     }
 
     private void rejoinNow() {
@@ -709,10 +678,12 @@ public final class Launcher {
         long now = System.currentTimeMillis();
         if (now > waitUntil) {
             stopWaiting("Stopped waiting for the host after an hour. Click Join and launch when they're back.");
+            needYou("Stopped waiting for the host after an hour.");
             return;
         }
         if (now < nextWaitCheck) return;
         nextWaitCheck = now + 10000L;
+        gameStatus("wait", "waiting for the host to load a save. It downloads by itself, then click Continue.");
         waitChecking = true;
         final String address = waitingFor;
         final String name = nameField.getText().trim().isEmpty() ? "Player" : nameField.getText().trim();
@@ -731,7 +702,7 @@ public final class Launcher {
                                     : e.hostVersion) + ". Get their build below: then this window joins them by itself.");
                             hostInfo.setText(e.getMessage());
                             offerHostBuild(e);
-                            frame.toFront();
+                            needYou("The host is on another MultiSector build: get theirs in the launcher.");
                         }
                     });
                     return;
@@ -755,6 +726,40 @@ public final class Launcher {
         waitingFor = null;
         waitButton.setVisible(false);
         log(why);
+    }
+
+    // ================================================================ the game's main menu
+
+    /**
+     * What we're doing, for a friend on Starsector's main menu (MenuStatus there shows it): "wait", "busy",
+     * "ready" or "error". Never fails: it's only for show.
+     */
+    private void gameStatus(String kind, String text) {
+        try {
+            game.writeCommon(NetConfig.LAUNCHER_STATUS_FILE, new org.json.JSONObject().put("kind", kind)
+                    .put("text", text).put("at", System.currentTimeMillis()).toString());
+        } catch (Exception ignored) {
+            // the main menu just won't show it
+        }
+    }
+
+    /** Something only this window can sort out: say so on the main menu, and come forward (or flash). */
+    private void needYou(String text) {
+        gameStatus("error", text + " Open the MultiSector launcher.");
+        ui(new Runnable() {
+            public void run() {
+                try {
+                    if (frame.getState() == java.awt.Frame.ICONIFIED) frame.setState(java.awt.Frame.NORMAL);
+                    frame.setAlwaysOnTop(true);
+                    frame.toFront();
+                    frame.requestFocus();
+                    frame.setAlwaysOnTop(false);
+                    if (java.awt.Taskbar.isTaskbarSupported()) java.awt.Taskbar.getTaskbar().requestWindowUserAttention(frame);
+                } catch (RuntimeException ignored) {
+                    // Windows may not let it: the main menu line says it anyway
+                }
+            }
+        });
     }
 
     // ================================================================ firewall (host)
@@ -850,6 +855,7 @@ public final class Launcher {
         progress.setValue(0);
         progress.setString("Waiting for the host to save a fresh copy...");
         log("Downloading " + info.hostName + "'s save...");
+        gameStatus("busy", "the host's game is saving a fresh copy of the world...");
         background(new Runnable() {
             public void run() {
                 try {
@@ -860,8 +866,14 @@ public final class Launcher {
                     final LobbyClient.Result result = LobbyClient.download(game, info.address, name, new LobbyClient.Progress() {
                         long lastUi;
 
+                        long lastGame;
+
                         public synchronized void update(final long done, final long total) {
                             long now = System.currentTimeMillis();
+                            if (now - lastGame >= 1000 && total > 0) {
+                                lastGame = now;
+                                gameStatus("busy", "downloading the host's world: " + (done * 100 / total) + "%");
+                            }
                             if (now - lastUi < 150 && done < total) return;
                             lastUi = now;
                             final String text = progressText(done, total, now - started);
@@ -896,6 +908,7 @@ public final class Launcher {
                                         speed(result.zipBytes, elapsed), LobbyClient.lastMethod));
                             }
                             joinLaunchButton.setEnabled(true);
+                            gameStatus("ready", "the host's world is ready. Click Continue (\"" + label + "\").");
                             if (forRejoin) {
                                 forRejoin = false;
                                 frame.toFront();
@@ -919,6 +932,7 @@ public final class Launcher {
                             joinLaunchButton.setEnabled(true);
                             forRejoin = false;
                             error("Download failed: " + e.getMessage());
+                            needYou("The download stopped: " + e.getMessage());
                         }
                     });
                 }
@@ -980,10 +994,8 @@ public final class Launcher {
         savePrefs();
         if (System.currentTimeMillis() - when > 20L * 60L * 1000L) return; // an old one: not what they're doing now
         if (what.startsWith("host:")) {
-            lastSave = what.substring(5);
-            refreshSaves();
             tabs.setSelectedIndex(0);
-            log("Updated to MultiSector " + BuildInfo.VERSION + ". Carrying on: hosting your save again.");
+            log("Updated to MultiSector " + BuildInfo.VERSION + ". Carrying on: hosting again (load your save in the game).");
             hostAndLaunch();
         } else if (what.startsWith("join:")) {
             addressField.setText(what.substring(5));
@@ -995,10 +1007,7 @@ public final class Launcher {
 
     /** What an update should carry on with: hosting the picked save, or joining the typed host. */
     private String resumeFor(boolean joinSide) {
-        if (!joinSide && (server != null || tabs.getSelectedIndex() == 0)) {
-            GameInstall.SaveInfo save = saveList.getSelectedValue();
-            return save == null ? "" : "host:" + save.folder.getName();
-        }
+        if (!joinSide && (server != null || tabs.getSelectedIndex() == 0)) return "host:";
         String address = addressField.getText().trim();
         return address.isEmpty() ? "" : "join:" + address;
     }
@@ -1006,7 +1015,7 @@ public final class Launcher {
     /** Installs that MultiSector version (null or "newest": the newest release), then reopens the launcher. */
     private void updateTo(final String wanted) {
         final String carry = resumeFor(wanted != null);
-        final String carryText = carry.startsWith("host:") ? "Then it hosts that save again (Host and launch)."
+        final String carryText = carry.startsWith("host:") ? "Then it hosts again (Host and launch)."
                 : carry.startsWith("join:") ? "Then it joins " + carry.substring(5) + " again (Join and launch)." : "";
         log("Looking for MultiSector " + (wanted == null || wanted.equals("newest") ? "updates" : wanted) + " on GitHub...");
         background(new Runnable() {

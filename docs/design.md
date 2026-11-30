@@ -1217,6 +1217,37 @@ From the test logs (30 Nov):
   - **Only the default key is caught.** A rebound key, the in-game menu's Load and the main menu's Load can't be blocked by a mod; those are caught on connecting, as above.
   - **Quicksave (F5) stays:** a friend's save makes the host save the world.
 
+## 51. No save list in the launcher: friends wait for the save the host loads
+
+Since 0.1.39 the game hosts whatever save it loads. The launcher's save list then only set which save was shared before the game had one loaded. A friend who downloaded early got that save, possibly not the one the host went on to load.
+- **Hosting tab:** no save list. **Host and launch** starts the lobby and the game; the host loads the save to play in the game (Continue or Load). The session file for the game has no save in it (`characterName`, `seed` empty); in host mode the game hosts what it loads anyway.
+- **Lobby** (`LobbyServer`): starts with no save, and doesn't zip one at start.
+  - **While the host's game isn't hosting** (`GameLink.isHosting`), every check and download gets a reply with no save details, nothing to download, and "not hosting".
+  - **Once it is,** a download (or the first check, while no save is known yet) asks the game to save. The lobby shares the save folder the game wrote (`followSavedFolder`, looking through the saves folder). If the game can't save, there's still nothing to give, and the friend tries again.
+  - **Never the last save on disk instead.**
+- **Friends' launchers:** "Download save" is enabled only while the host's game is hosting, and `LobbyClient.download` refuses otherwise. "Join and launch" waits (checking every 10 s, as before), then downloads the save the host loaded and starts the game. The host's info says "their game hasn't loaded a save yet".
+- **Note:** the first check after the host's game starts hosting makes it save once (that's how the save is found), with the same notice and short hold as a friend's download.
+
+## 52. The launcher's progress on the main menu; only the host saves
+
+**On the main menu** (`MenuStatus`). A friend waiting at Starsector's main menu, for the host to load a save or for a fresh copy, saw nothing of what the launcher was doing.
+- **The launcher reports** to a common file (`multisector_launcher_status`: kind, text, time):
+  - **wait:** while it waits for the host, refreshed every 10 s;
+  - **busy:** the host's game saving a fresh copy, then the download's percentage every second;
+  - **ready:** "Click Continue", with the save's name;
+  - **error:** anything only the launcher can sort out (a failed download, mods that don't match, another MultiSector build, the host unreachable, an hour of waiting).
+- **The main menu shows it.** The main menu's background battle runs the mod's combat plugins (`settings.json` `plugins`), so `MenuStatus` reads the file twice a second there. It draws one coloured line near the top left (a game label, `orbitron20aabold`). A line goes after 2 minutes (30 for "ready"), and loading a world clears it (`AutoConnect`).
+- **On an error the launcher also comes forward** (`needYou`): restored, brought to the front and flashed in the taskbar, as far as Windows allows. Forcing the game out of fullscreen isn't reliable, so it doesn't try.
+
+**Only the host saves.**
+- **On a friend's copy, F5 (quicksave) is consumed.** It asks the host to save instead (`SessionGuard.askHostToSave`): the character is exported and sent to the host's save first, then `SAVE_REQUEST`. The host saves the world, and that save tells everyone's game to save along with it.
+- **F8 has "Save (the host saves)"**, which does the same.
+- **Not connected:** nothing is saved, and the player is told; the character is still exported to the PC.
+- **The in-game menu's Save can't be removed by a mod.** It still writes the copy and asks the host to save, and a copy saved that way is out of date if loaded again (section 50).
+- **Not yet tested:**
+  - that the game's quicksave and quickload ignore consumed keys;
+  - where the label lands on the main menu at different resolutions.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

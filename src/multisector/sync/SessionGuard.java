@@ -485,18 +485,43 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
      * (the copy is then out of date). Quicksave (F5) stays: a friend's save makes the host save the world.
      */
     private static void blockQuickload(List<InputEventAPI> events) {
-        if (events == null || MultiSectorConfig.isAllowOldCopy()) return;
+        if (events == null) return;
         if (Session.get().getState() == Session.State.HOSTING) return; // the host's own world: theirs to load
         if (multisector.character.ProfileApplier.appliedFor() == null) return; // not a friend's copy
         for (InputEventAPI e : events) {
-            if (e.isConsumed() || !e.isKeyboardEvent() || e.getEventValue() != org.lwjgl.input.Keyboard.KEY_F9) continue;
-            e.consume(); // down and up both, so the game never sees it
-            if (e.isKeyDownEvent()) {
-                log.info("[MultiSector] quickload blocked: this is a copy of the host's world");
-                Session.get().notice("Quickload is off in the host's world: an older save of your copy would put "
-                        + "you behind everyone. " + MultiSectorConfig.getHotkeyName() + " has Get a fresh copy.");
+            if (e.isConsumed() || !e.isKeyboardEvent()) continue;
+            int key = e.getEventValue();
+            if (key == org.lwjgl.input.Keyboard.KEY_F9 && !MultiSectorConfig.isAllowOldCopy()) {
+                e.consume(); // down and up both, so the game never sees it
+                if (e.isKeyDownEvent()) {
+                    log.info("[MultiSector] quickload blocked: this is a copy of the host's world");
+                    Session.get().notice("Quickload is off in the host's world: an older save of your copy would put "
+                            + "you behind everyone. " + MultiSectorConfig.getHotkeyName() + " has Get a fresh copy.");
+                }
+            } else if (key == org.lwjgl.input.Keyboard.KEY_F5) {
+                // Quicksave: the host saves the world, not this copy.
+                e.consume();
+                if (e.isKeyDownEvent()) askHostToSave();
             }
         }
+    }
+
+    /**
+     * A friend wants to save (F5, or the F8 window): the host's save is the world's, so the host saves it, and
+     * our character (sent to the host's save first) with it. This copy isn't saved on its own.
+     */
+    public static void askHostToSave() {
+        Session s = Session.get();
+        if (s.getState() != Session.State.CONNECTED) {
+            s.notice("Not connected to the host, so nothing was saved: the host's save is the world's. "
+                    + "Your character is kept on this PC.");
+            exportCharacter("saving while not connected");
+            return;
+        }
+        exportCharacter("asked the host to save"); // and to the host's save, before they save
+        s.requestHostSave();
+        log.info("[MultiSector] asked the host to save the world");
+        s.notice("Asked the host to save the world (with your character in it).");
     }
 
     /** "The host's world has moved on": get a fresh copy, or play on in this one. */

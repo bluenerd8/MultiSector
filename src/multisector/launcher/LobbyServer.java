@@ -44,8 +44,13 @@ final class LobbyServer {
     static final int BUFFER = 4 * 1024 * 1024;
 
     private final String hostName;
-    /** The save friends download: the one picked, then whichever this world's game last saved into. */
+    /**
+     * The save friends download: whichever save the host's game last saved into. Null until the game,
+     * hosting, first saves for a friend: there's no picking a save here, the game hosts what it loads.
+     */
     private volatile GameInstall.SaveInfo save;
+    /** The game's saves folder, where the save the game writes is looked for. */
+    private final File savesDir;
     /** That world's seed, read once when first needed (campaign.xml is big). */
     private String seed;
     private final List<String> mods;
@@ -62,9 +67,10 @@ final class LobbyServer {
     private long blobStamp = -1;
     private long rawBytes;
 
-    LobbyServer(String hostName, GameInstall.SaveInfo save, List<String> mods, int gamePort, Listener listener) {
+    LobbyServer(String hostName, File savesDir, List<String> mods, int gamePort, Listener listener) {
         this.hostName = hostName;
-        this.save = save;
+        this.savesDir = savesDir;
+        this.save = null;
         this.mods = mods;
         this.gamePort = gamePort;
         this.listener = listener;
@@ -95,16 +101,7 @@ final class LobbyServer {
         } catch (IOException e) {
             listener.log("UDP port " + port + " is busy; friends will download over the slower TCP method.");
         }
-        // Zip now, so the first friend doesn't wait for it.
-        background("lobby-prepare", new Runnable() {
-            public void run() {
-                try {
-                    ensureBlob();
-                } catch (IOException e) {
-                    listener.log("Couldn't read the save: " + e.getMessage());
-                }
-            }
-        });
+        // No save to zip yet: it's whichever the game loads, found when a friend first asks.
         background("lobby-accept", new Runnable() {
             public void run() {
                 acceptLoop();
@@ -209,7 +206,20 @@ final class LobbyServer {
                 if (share != null) share.serve(c, name);
                 return;
             }
-            if (purpose == Protocol.HELLO_FOR_DOWNLOAD) freshSave(name);
+            // Nothing to give until the host's game has a save loaded and is hosting it: a friend waits (their
+            // launcher checks again) rather than downloading whatever was saved last, which may be another save.
+            if (!GameLink.isHosting(gamePort)) {
+                Frames.write(c.getOutputStream(), info(null));
+                if (purpose == Protocol.HELLO_FOR_DOWNLOAD) listener.log(name + " is waiting for your game to load a save.");
+                return;
+            }
+            // The save the game has loaded is found by asking it to save: always before a download, and on a
+            // check too while we don't know it yet.
+            if (purpose == Protocol.HELLO_FOR_DOWNLOAD || save == null) freshSave(name);
+            if (save == null) {
+                Frames.write(c.getOutputStream(), info(null)); // the game couldn't save just now
+                return;
+            }
 
             Snapshot snap = ensureBlob();
             Frames.write(c.getOutputStream(), info(snap));
@@ -273,22 +283,29 @@ final class LobbyServer {
     private final Object saveLock = new Object();
 
     private void freshSaveLocked(String friend) {
-        long before;
-        try {
-            before = stamp(saveFiles());
-        } catch (IOException e) {
-            return;
+        long before = -1;
+        if (save != null) {
+            try {
+                before = stamp(saveFiles());
+            } catch (IOException e) {
+                before = -1;
+            }
         }
         java.util.Map<File, Long> descriptors = descriptorTimes();
         listener.log(friend + " wants to download. Asking the game for a fresh save...");
         GameLink.Result r = GameLink.requestSave(gamePort, friend);
         if (!r.saved) {
-            listener.log("Sharing the last save instead: " + r.message + ".");
+            listener.log(save == null ? "The game couldn't save just now (" + r.message + "): " + friend + " waits and tries again."
+                    : "Sharing the last save instead: " + r.message + ".");
             return;
         }
-        // The game saves into the save it has loaded, which may not be the one picked here (the host loaded
-        // another save of this world in the game): share that one from now on.
+        // The game saves into the save it has loaded: share that one from now on (the first time, that's how we
+        // learn which save it is).
         if (followSavedFolder(descriptors)) before = -1;
+        if (save == null) {
+            listener.log("The game said it saved, but no save folder changed; " + friend + " waits and tries again.");
+            return;
+        }
         // The game may still be writing. Wait for the files to change, then to stop changing.
         long deadline = System.currentTimeMillis() + 30000;
         long last = before;
@@ -316,7 +333,7 @@ final class LobbyServer {
     /** Every save folder's descriptor time, to see which one the game writes next. */
     private java.util.Map<File, Long> descriptorTimes() {
         java.util.Map<File, Long> out = new java.util.HashMap<File, Long>();
-        File[] dirs = save.folder.getParentFile() == null ? null : save.folder.getParentFile().listFiles();
+        File[] dirs = savesDir == null ? null : savesDir.listFiles();
         if (dirs != null) for (File d : dirs) out.put(d, new File(d, "descriptor.xml").lastModified());
         return out;
     }
@@ -327,7 +344,7 @@ final class LobbyServer {
      * one from now on. True if it changed.
      */
     private boolean followSavedFolder(java.util.Map<File, Long> before) {
-        File[] dirs = save.folder.getParentFile() == null ? null : save.folder.getParentFile().listFiles();
+        File[] dirs = savesDir == null ? null : savesDir.listFiles();
         if (dirs == null) return false;
         File newest = null;
         long newestAt = 0;
@@ -340,9 +357,9 @@ final class LobbyServer {
                 newestAt = at;
             }
         }
-        if (newest == null || newest.equals(save.folder)) return false;
+        if (newest == null || (save != null && newest.equals(save.folder))) return false;
         // Any save: the host can load another world in the game, and friends get what it plays.
-        boolean otherWorld = !GameInstall.readSeed(newest).equals(seed == null ? GameInstall.readSeed(save.folder) : seed);
+        boolean otherWorld = save == null || !GameInstall.readSeed(newest).equals(seed == null ? GameInstall.readSeed(save.folder) : seed);
         GameInstall.SaveInfo next = GameInstall.readSave(newest);
         if (next == null) return false;
         save = next;
@@ -418,27 +435,36 @@ final class LobbyServer {
         modVersions = versions == null ? new java.util.HashMap<String, String>() : versions;
     }
 
+    /**
+     * What a friend sees when they check. {@code snap} null: no save to give yet (the host's game hasn't loaded
+     * one): no save details, nothing to download, and "not hosting", so their launcher waits.
+     */
     private ByteBuffer info(Snapshot snap) {
         java.util.Map<String, String> versions = modVersions;
-        GameInstall.SaveInfo save = this.save; // one save throughout, should the game switch saves meanwhile
-        int size = Protocol.stringSize(hostName) + Protocol.stringSize(save.characterName)
-                + Protocol.stringSize(save.saveDate) + Protocol.stringSize(save.gameVersion) + 8 + 4 + 4
-                + 8 + Protocol.stringSize(snap.hash) + Protocol.stringSize(BuildInfo.VERSION) + 1 + 4;
+        GameInstall.SaveInfo save = snap == null ? null : this.save; // one save throughout, should the game switch
+        String character = save == null ? "" : save.characterName;
+        String date = save == null ? "" : save.saveDate;
+        String version = save == null ? "" : save.gameVersion;
+        String hash = snap == null ? "" : snap.hash;
+        int size = Protocol.stringSize(hostName) + Protocol.stringSize(character)
+                + Protocol.stringSize(date) + Protocol.stringSize(version) + 8 + 4 + 4
+                + 8 + Protocol.stringSize(hash) + Protocol.stringSize(BuildInfo.VERSION) + 1 + 4;
         for (String m : mods) size += Protocol.stringSize(m);
         for (String m : mods) size += Protocol.stringSize(m) + Protocol.stringSize(String.valueOf(versions.get(m)));
         ByteBuffer bb = Protocol.begin(Protocol.LOBBY_INFO, size);
         Protocol.putString(bb, hostName);
-        Protocol.putString(bb, save.characterName);
-        Protocol.putString(bb, save.saveDate);
-        Protocol.putString(bb, save.gameVersion);
-        bb.putLong(snap.rawBytes);
+        Protocol.putString(bb, character);
+        Protocol.putString(bb, date);
+        Protocol.putString(bb, version);
+        bb.putLong(snap == null ? 0L : snap.rawBytes);
         bb.putInt(gamePort);
         bb.putInt(mods.size());
         for (String m : mods) Protocol.putString(bb, m);
-        bb.putLong(snap.data.length);
-        Protocol.putString(bb, snap.hash);
+        bb.putLong(snap == null ? 0L : snap.data.length);
+        Protocol.putString(bb, hash);
         Protocol.putString(bb, BuildInfo.VERSION);
-        bb.put((byte) (GameLink.isHosting(gamePort) ? 1 : 0)); // is our game in the world and hosting?
+        // Is our game in the world and hosting? Never, while there's no save to give.
+        bb.put((byte) (snap != null && GameLink.isHosting(gamePort) ? 1 : 0));
         bb.putInt(mods.size()); // then each enabled mod's version (0.1.5)
         for (String m : mods) {
             Protocol.putString(bb, m);
@@ -449,6 +475,8 @@ final class LobbyServer {
     }
 
     private File[] saveFiles() throws IOException {
+        GameInstall.SaveInfo save = this.save;
+        if (save == null) throw new IOException("no save loaded in the game yet");
         File[] files = save.folder.listFiles();
         if (files == null) throw new IOException("save folder is gone: " + save.folder);
         List<File> out = new ArrayList<File>();

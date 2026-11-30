@@ -128,6 +128,11 @@ final class LobbyClient {
         sockets.add(first);
         try {
             final Info info = hello(first, address, myName, Protocol.HELLO_FOR_DOWNLOAD);
+            if (info.gameHosting != 1 || info.zipBytes <= 0) {
+                // Nothing yet: the host's game hasn't loaded the save to play. Never their last save instead.
+                throw new IOException("The host's game hasn't loaded a save yet. Wait for them (Join and launch waits "
+                        + "by itself), then try again.");
+            }
             // Named after the save itself (its captain, as the Load list shows it), never a player's name.
             String folderName = SAVE_PREFIX + safeName(info.characterName == null || info.characterName.trim().isEmpty()
                     ? "world" : info.characterName.trim());

@@ -31,6 +31,9 @@ public final class NetConfig {
      */
     public static final int MAX_DATAGRAM = 1200;
 
+    /** The launcher's progress, for the game's main menu ({@code MenuStatus}): {kind, text, at} (common file). */
+    public static final String LAUNCHER_STATUS_FILE = "multisector_launcher_status";
+
     /** The launcher restored a character: this PC's copy wins once over the host's save's (common file). */
     public static final String USE_PC_CHARACTER_FILE = "multisector_use_pc_character";
 
