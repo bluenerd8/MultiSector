@@ -66,6 +66,10 @@
 	# character for that world. While connected your game doesn't autosave, and a save you
 	# make yourself asks the host to save the world (the host's save is the one that counts).
 	"saveWithHost":true,
+	# Friends: a copy that's behind the host's world (the host loaded a save, or you loaded a
+	# copy you'd saved yourself) can only be swapped for a fresh one. True also offers
+	# "Play on in this copy", where the world and your character drift apart from the host's.
+	"allowOldCopy":false,
 	# Host only: after you load the world, it waits (paused) until everyone who was playing
 	# at your last save has joined. Unpausing stops the wait.
 	"waitForAllPlayers":false,

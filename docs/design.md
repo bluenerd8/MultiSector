@@ -1197,6 +1197,22 @@ From the test logs (30 Nov):
 - **Tip for hosts:** saving a copy, or loading an earlier save, rewinds everyone with the world. Load the newest save to carry on.
 - **No player names in downloaded copies.** The launcher used to name a download's folder after the host's launcher name (`save_MultiSector_leongd`), and relabel it in the game's Load list as "<your name> - <host>'s world". Now the folder is named after the save's own captain (`save_MultiSector_<captain>`; the prefix stays, since it's how downloads are told apart from your own saves and the only folders ever deleted). The save keeps its own name and captain in the Load list, as the host saved it. Older `save_MultiSector_<host>` folders of the same world are removed after the next download.
 
+## 50. Friends' saves, and loading an old copy
+
+**Saving works** (checked in the 30 Nov logs).
+- **When a friend saves** (`SessionGuard.beforeSave`, connected), their game exports the character, sends it to the host's save (`CharacterVault`) and asks the host to save the world (`SAVE_REQUEST`). The host saves on the map ("Febs saved, so we saved the world: true"), and that save tells every friend to save along with it.
+- **The host's save then has each friend where they are** (section 49). A friend's game doesn't autosave while connected.
+
+**Loading was the hole.**
+- **An old copy loads quietly.** A friend who saves their copy and later loads it again from the game's Load menu gets the world as it was when they saved. The host plays on, so their date, fleets, colonies and own character are behind (31 days behind in the test).
+- **It wasn't caught.** The out-of-date check only compared the host's load ids, and those don't change when the host just keeps playing.
+- **Mods can't block the game's Load menu,** so the copy is caught as it connects instead:
+  - `SessionGuard.forget` (on every load) notes whether the copy is one the friend saved themselves (`$multisector_copyPlayed`). The host clears that key in its own saves, so a fresh download is never marked.
+  - Such a copy counts as out of date when the host's world id arrives, whatever the host did.
+  - **Only a fresh copy** (`allowOldCopy`, default false). The out-of-date prompt offers only "Get a fresh copy", and Escape does the same. The fresh copy brings the character in from the host's save. `allowOldCopy: true` brings back "Play on in this copy".
+  - **Leaving such a copy doesn't export its character.** It's the old one, and mustn't write over the newer one on the PC.
+- **Playing an old copy offline is still possible.** It's caught on connecting: only a fresh copy, with the character from the host's save, so offline progress doesn't carry over.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

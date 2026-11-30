@@ -134,8 +134,20 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     private long nextRemind;
     private boolean waitingShown;
 
+    /**
+     * This load is a copy we saved ourselves (a friend's copy, played and saved since it was downloaded), not a
+     * fresh download. It's behind the host's world as soon as the host plays on: its date, fleets, colonies and
+     * our own character are as they were when we saved. Loading it again is never the host's world.
+     */
+    private static boolean ownCopyLoaded;
+
     /** A save loaded: a new world, nothing joined yet. */
     public static void forget() {
+        try {
+            ownCopyLoaded = Global.getSector().getMemoryWithoutUpdate().getBoolean(PLAYED_KEY);
+        } catch (RuntimeException e) {
+            ownCopyLoaded = false;
+        }
         joinedHere = false;
         letGo = false;
         saveWanted = false;
@@ -272,6 +284,11 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
                     stale = false;
                     log.info("[MultiSector] our copy is of the save the host loaded (" + from + "): up to date");
                 }
+                // A copy we saved ourselves and loaded again is behind the host's world, whatever the host did.
+                if (ownCopyLoaded && !stale) {
+                    stale = true;
+                    log.info("[MultiSector] this is a copy we saved ourselves, loaded again: behind the host's world");
+                }
                 // Asked again each time the host loads a save, even after "Play on in this copy".
                 if (stale && !theirs.equals(staleAgainst)) {
                     staleShown = false;
@@ -389,7 +406,10 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         }
         if (exitWanted) {
             exitWanted = false;
-            exportCharacter("leaving");
+            // Leaving a copy we'd saved and loaded again: its character is the old one. The newer one (on this
+            // PC, and in the host's save) must not be written over with it.
+            if (exitNoSave && ownCopyLoaded) log.info("[MultiSector] leaving an old copy of ours: its character isn't exported");
+            else exportCharacter("leaving");
             boolean saved = false;
             try {
                 if (!exitNoSave) saved = ui.cmdSave();
@@ -471,15 +491,24 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
 
         public void init(InteractionDialogAPI dialog) {
             this.dialog = dialog;
-            dialog.getTextPanel().addPara("This copy of the world isn't the host's any more: they've loaded their save "
-                    + "since it was made (or it's from an earlier session). Fleets, markets and events won't match.");
-            dialog.getTextPanel().addPara("A fresh copy takes a moment: your character is kept, you go back to the "
-                    + "main menu, and the MultiSector launcher downloads the host's world. Then click Continue.");
+            dialog.getTextPanel().addPara(ownCopyLoaded
+                    ? "This is a copy of the world you saved yourself. The host's world has moved on since: its date, "
+                    + "fleets and colonies, and your character as the host's save has them."
+                    : "This copy of the world isn't the host's any more: they've loaded their save since it was made "
+                    + "(or it's from an earlier session). Fleets, markets and events won't match.");
+            dialog.getTextPanel().addPara("A fresh copy takes a moment: your character comes from the host's save, you "
+                    + "go back to the main menu, and the MultiSector launcher downloads the host's world. Then click "
+                    + "Continue.");
             dialog.getTextPanel().addPara("The launcher needs to be open. If it isn't, open it and click Join and launch.",
                     Misc.getGrayColor());
             dialog.getOptionPanel().addOption("Get a fresh copy", "fresh");
-            dialog.getOptionPanel().addOption("Play on in this copy", "stay");
-            dialog.setOptionOnEscape("Play on in this copy", "stay");
+            if (MultiSectorConfig.isAllowOldCopy()) {
+                dialog.getOptionPanel().addOption("Play on in this copy", "stay");
+                dialog.setOptionOnEscape("Play on in this copy", "stay");
+            } else {
+                // Playing on in an old copy is how worlds and characters drift apart: not while connected.
+                dialog.setOptionOnEscape("Get a fresh copy", "fresh");
+            }
         }
 
         public void optionSelected(String optionText, Object optionData) {

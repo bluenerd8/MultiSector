@@ -29,6 +29,7 @@ public final class MultiSectorConfig {
     private static boolean waitForHost = true;
     private static boolean endWhenHostLeaves = true;
     private static boolean saveWithHost = true;
+    private static boolean allowOldCopy = false;
     private static boolean waitForAllPlayers = false;
     private static boolean shareSurveys = true;
     private static boolean keepMovingInMenus = true;
@@ -82,6 +83,7 @@ public final class MultiSectorConfig {
             waitForHost = json.optBoolean("waitForHost", true);
             endWhenHostLeaves = json.optBoolean("endWhenHostLeaves", true);
             saveWithHost = json.optBoolean("saveWithHost", true);
+            allowOldCopy = json.optBoolean("allowOldCopy", false);
             waitForAllPlayers = json.optBoolean("waitForAllPlayers", false);
             shareSurveys = json.optBoolean("shareSurveys", true);
             keepMovingInMenus = json.optBoolean("keepMovingInMenus", true);
@@ -168,6 +170,8 @@ public final class MultiSectorConfig {
     public static boolean isEndWhenHostLeaves() { return endWhenHostLeaves; }
     /** Friends: when the host saves, your game saves too (your copy of the world and your character). */
     public static boolean isSaveWithHost() { return saveWithHost; }
+    /** Friends: offer "Play on in this copy" when a copy is behind the host's world (off: only a fresh copy). */
+    public static boolean isAllowOldCopy() { return allowOldCopy; }
     /** Host: after loading, the world waits until everyone who was playing at the last save has joined. */
     public static boolean isWaitForAllPlayers() { return waitForAllPlayers; }
     /** Planet surveys, explored ruins and similar one-off finds are shared by every player. */
