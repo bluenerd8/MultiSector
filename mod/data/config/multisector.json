@@ -62,10 +62,10 @@
 	# Friends: when the host ends the session (stops hosting, or quits), your character is
 	# saved and you go back to the main menu, so nobody plays on in a world that's gone.
 	"endWhenHostLeaves":true,
-	# Friends: when the host saves, your game saves too: your copy of the world, and your
-	# character for that world. While connected your game doesn't autosave, and a save you
-	# make yourself asks the host to save the world (the host's save is the one that counts).
-	"saveWithHost":true,
+	# Friends: only the host saves. When the host saves, your character goes into their save
+	# (and stays on this PC), but your copy of the world isn't saved: a copy you'd saved is an
+	# old one to load by mistake. F5 asks the host to save. True: your copy saves too (the old way).
+	"saveWithHost":false,
 	# Friends: a copy that's behind the host's world (the host loaded a save, or you loaded a
 	# copy you'd saved yourself) can only be swapped for a fresh one. True also offers
 	# "Play on in this copy", where the world and your character drift apart from the host's.

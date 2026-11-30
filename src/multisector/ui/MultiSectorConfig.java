@@ -28,7 +28,7 @@ public final class MultiSectorConfig {
     private static boolean friendsCanFastForward = false;
     private static boolean waitForHost = true;
     private static boolean endWhenHostLeaves = true;
-    private static boolean saveWithHost = true;
+    private static boolean saveWithHost = false;
     private static boolean allowOldCopy = false;
     private static boolean waitForAllPlayers = false;
     private static boolean shareSurveys = true;
@@ -82,7 +82,7 @@ public final class MultiSectorConfig {
             friendsCanFastForward = json.optBoolean("friendsCanFastForward", false);
             waitForHost = json.optBoolean("waitForHost", true);
             endWhenHostLeaves = json.optBoolean("endWhenHostLeaves", true);
-            saveWithHost = json.optBoolean("saveWithHost", true);
+            saveWithHost = json.optBoolean("saveWithHost", false);
             allowOldCopy = json.optBoolean("allowOldCopy", false);
             waitForAllPlayers = json.optBoolean("waitForAllPlayers", false);
             shareSurveys = json.optBoolean("shareSurveys", true);

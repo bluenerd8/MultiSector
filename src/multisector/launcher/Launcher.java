@@ -887,6 +887,10 @@ public final class Launcher {
                     });
                     final long elapsed = System.currentTimeMillis() - started;
                     removeOldCopies(result.folder);
+                    // The main menu's Continue loads the save the game's preferences name, not the newest one.
+                    if (!GameInstall.setContinue(result.folder)) {
+                        log("Couldn't point the game's Continue at it: use Load instead.");
+                    }
                     // The save keeps its own name in the Load list (the host's save, as they named it): no player names.
                     final String label = info.characterName == null || info.characterName.trim().isEmpty()
                             ? "the newest MultiSector save" : info.characterName.trim();
@@ -908,7 +912,7 @@ public final class Launcher {
                                         speed(result.zipBytes, elapsed), LobbyClient.lastMethod));
                             }
                             joinLaunchButton.setEnabled(true);
-                            gameStatus("ready", "the host's world is ready. Click Continue (\"" + label + "\").");
+                            gameStatus("ready", "the host's world is ready. Click Continue (or Load \"" + label + "\").");
                             if (forRejoin) {
                                 forRejoin = false;
                                 frame.toFront();

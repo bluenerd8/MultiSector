@@ -301,6 +301,26 @@ final class GameInstall {
      * Rewrites the descriptor's save date to now, so the downloaded save is
      * the newest one and the main menu's Continue button loads it.
      */
+    /**
+     * Makes the main menu's Continue load this save. Continue doesn't go by the saves' dates: the game keeps
+     * the last save it used in Java's preferences ({@code com/fs/starfarer}, key {@code continue}, e.g.
+     * {@code ..\\saves/save_raygus_8030746744712814235}, read when the main menu is built). Only the folder at
+     * the end changes; the prefix is kept as the game wrote it. False if the preferences couldn't be written.
+     */
+    static boolean setContinue(File saveDir) {
+        try {
+            java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("com/fs/starfarer");
+            String cur = p.get("continue", "");
+            int slash = cur.lastIndexOf('/');
+            String prefix = slash >= 0 ? cur.substring(0, slash + 1) : "..\\\\saves/";
+            p.put("continue", prefix + saveDir.getName());
+            p.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static void touchSaveDate(File saveDir) throws IOException {
         File desc = new File(saveDir, "descriptor.xml");
         String xml = new String(Files.readAllBytes(desc.toPath()), StandardCharsets.UTF_8);

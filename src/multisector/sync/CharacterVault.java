@@ -23,7 +23,7 @@ import java.util.Map;
  *     export. Nothing about the player or their PC is needed: on joining,
  *     they pick their character from the ones the host's save has
  *     ({@code CharacterChooser}).</li>
- * <li><b>A friend's game</b> exports its character every 2 minutes (on the
+ * <li><b>A friend's game</b> exports its character every 30 seconds (on the
  *     map) and on every save, and sends it to the host when it changed:
  *     {@code {"k":"chr","id":...,"d":...}}.</li>
  * <li><b>The host</b> keeps the newest of each in the save's persistent data,
@@ -38,7 +38,8 @@ public final class CharacterVault {
 
     private static final Logger log = Global.getLogger(CharacterVault.class);
     static final String KEY = "multisector_characters";
-    private static final long EVERY_NANOS = 120_000_000_000L;
+    /** How often our character is checked and, if it changed, sent: the host's saves have it this fresh. */
+    private static final long EVERY_NANOS = 30_000_000_000L;
 
     private static long next;
     private static String lastSent = "";
@@ -54,7 +55,7 @@ public final class CharacterVault {
         next = 0;
     }
 
-    /** Friend: every 2 minutes, our character to the host (the first time as soon as we've joined). */
+    /** Friend: every 30 s, our character to the host if it changed (the first time as soon as we've joined). */
     static void frame(Session s) {
         if (s.getState() != Session.State.CONNECTED || !SessionGuard.joinedWorld()) {
             lastSent = ""; // a new connection sends it again, whatever got through before

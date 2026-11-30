@@ -157,6 +157,13 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         staleShown = false;
         staleAgainst = null;
         exitNoSave = false;
+        // Loaded from the game's own Load menu while still connected: the connection carries on, so no world id
+        // comes from the host to catch it. A copy we saved ourselves is behind the host's world: say so now.
+        if (ownCopyLoaded && Session.get().getState() == Session.State.CONNECTED
+                && !MultiSectorConfig.isAllowOldCopy()) {
+            staleCopy = true;
+            log.info("[MultiSector] loaded a copy we saved ourselves while connected: behind the host's world");
+        }
     }
 
     /**
@@ -268,9 +275,15 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         try {
             JSONObject o = new JSONObject(json);
             String k = o.optString("k");
-            if ("save".equals(k) && MultiSectorConfig.isSaveWithHost()) {
-                // We saved ourselves a moment ago (and asked the host to): that save is current already.
-                if (System.nanoTime() - ownSaveAt > 90_000_000_000L || ownSaveAt == 0) saveWanted = true;
+            if ("save".equals(k)) {
+                if (MultiSectorConfig.isSaveWithHost()) {
+                    // The old way (saveWithHost: true): save this copy too.
+                    if (System.nanoTime() - ownSaveAt > 90_000_000_000L || ownSaveAt == 0) saveWanted = true;
+                } else {
+                    // Only the host saves: our copy isn't written (that's what made old copies to load). Our
+                    // character goes to the host's save instead, and stays on this PC.
+                    exportCharacter("the host saved");
+                }
             } else if ("epoch".equals(k)) {
                 MemoryAPI sm = Global.getSector().getMemoryWithoutUpdate();
                 String ours = sm.getString(EPOCH_KEY);

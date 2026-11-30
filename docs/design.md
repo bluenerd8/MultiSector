@@ -1248,6 +1248,36 @@ Since 0.1.39 the game hosts whatever save it loads. The launcher's save list the
   - that the game's quicksave and quickload ignore consumed keys;
   - where the label lands on the main menu at different resolutions.
 
+## 53. Fix: Continue loads the downloaded world
+
+Continue never loaded the download; everyone used Load. The game doesn't pick the newest save: it keeps the last save it used in Java's preferences (`HKCU\Software\JavaSoft\Prefs\com\fs\starfarer`, key `continue`, e.g. `..\\saves/save_raygus_8030746744712814235`), and Continue loads that.
+- **Rewriting the save date and file times did nothing** (`touchSaveDate`, still done for the Load list's order).
+- **Now `GameInstall.setContinue`:** after every download (or "already up to date"), the launcher writes the downloaded copy's folder into that preference. It keeps the prefix as the game wrote it, and flushes. If it can't, it says to use Load.
+- **If the game is already on its main menu,** Continue may still show the old save until the menu is rebuilt. The main menu's status line says "Click Continue (or Load "<save>")".
+- **Our own button: "Join the host's world"** (`MenuStatus`, top right; LunaLib's Mod Settings and Version Checker buttons are top left, and the old status line overlapped them).
+  - **Drawn and clicked by hand,** as LunaLib does: a GL rectangle, mouse polling, a game label for the text.
+  - **Live only when the launcher reports the world ready.** It then picks the main menu's own CONTINUE item (`AppDriver` → `TitleScreenState.menuItemSelected`, the item found by its enum name "CONTINUE").
+  - **Why that loads the download:** Continue's loader (`CampaignGameManager`, the continue flag) reads the `continue` preference when used, not when the menu was built, and the launcher has just pointed that at the download.
+  - **The launcher's status line** (waiting, downloading %, ready, errors in red) sits under the button.
+  - **Only during a MultiSector join** (no status file otherwise), so a host never sees it.
+  - **Not yet tested in the game:** where the labels land, and starting the load from the main menu's plugin.
+- **The same preferences hold the key bindings:** quicksave `QUICK_SAVE_1` 63 (F5) and quickload `QUICK_LOAD_1` 67 (F9), which matches the keys `SessionGuard` catches.
+
+## 54. From the 1 Dec test: friends' copies are never saved; old copies caught after any load; "Get a fresh copy" on the main menu
+
+**"Friends can still save with F5."** F5 did what it should: "asked the host to save the world" is in the friends' logs, and their copy wasn't saved by it. But the host's save then tells every friend's game to save along with it ("saved along with the host: true"), so their games still saved, and the copies that made were ones to load by mistake.
+- **Now `saveWithHost` is false by default.** When the host saves, a friend's game only exports its character (to the PC, and to the host's save through `CharacterVault`), and its copy of the world isn't written. `saveWithHost: true` is the old way.
+- **The vault now checks every 30 s** instead of 2 minutes (it sends only when the character changed), so the host's saves have characters that fresh.
+- **The host's own F5 is the host saving the world,** as it should be.
+
+**"Loading from the menu doesn't force a fresh copy."** The check for a copy the friend had saved themselves ran when the host's world id arrived, and that only comes when a friend connects. Loading from the game's Load menu while connected keeps the connection (same world), so nothing checked it.
+- **Now `SessionGuard.forget`, on every load,** marks such a copy out of date right away if the friend is connected. The prompt then offers only "Get a fresh copy".
+
+**"Get a fresh copy" on the main menu** (`MenuStatus`), under "Join the host's world":
+- **It writes the same request the game's F8 "Get a fresh copy" does** (`multisector_rejoin.json`: the launcher's last host, from its session file). The launcher checks for that every second and downloads.
+- **Its progress shows under the buttons,** and "Join the host's world" lights up when it's ready.
+- **When it shows:** while the launcher's last session is a join from the last 24 hours. It's off while a download is under way, and for 15 s after a click.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
