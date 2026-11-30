@@ -118,9 +118,9 @@ final class LobbyClient {
     }
 
     /**
-     * Downloads the host's save into saves/save_MultiSector_&lt;host&gt;, replacing
-     * an earlier download from the same host. If that earlier download is
-     * already the same save, nothing is downloaded.
+     * Downloads the host's save into saves/save_MultiSector_&lt;the save's captain&gt;,
+     * replacing an earlier download of that save. If that earlier download is
+     * already the same save, nothing is downloaded. No player's name goes into it.
      */
     static Result download(GameInstall game, String address, String myName, final Progress progress) throws IOException {
         Socket first = connect(address);
@@ -128,7 +128,9 @@ final class LobbyClient {
         sockets.add(first);
         try {
             final Info info = hello(first, address, myName, Protocol.HELLO_FOR_DOWNLOAD);
-            String folderName = SAVE_PREFIX + safeName(info.hostName);
+            // Named after the save itself (its captain, as the Load list shows it), never a player's name.
+            String folderName = SAVE_PREFIX + safeName(info.characterName == null || info.characterName.trim().isEmpty()
+                    ? "world" : info.characterName.trim());
             File target = new File(game.saves, folderName);
 
             // Already here, and not played since (a save of ours into it would change campaign.xml).

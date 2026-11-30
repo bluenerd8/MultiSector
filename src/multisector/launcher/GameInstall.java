@@ -207,22 +207,6 @@ final class GameInstall {
     }
 
     /**
-     * Changes how a downloaded save appears in the game's Load list: your
-     * character's name and portrait instead of the host's, so it's easy to
-     * tell apart from the host's own save.
-     */
-    static void relabel(File saveDir, String label, String portrait) throws IOException {
-        File desc = new File(saveDir, "descriptor.xml");
-        String xml = new String(Files.readAllBytes(desc.toPath()), StandardCharsets.UTF_8);
-        xml = replaceTag(xml, "characterName", escapeXml(label));
-        // The save's own name too (the host's "horror4" otherwise), so it can't pass for one of the host's saves.
-        xml = xml.replaceFirst("(</enabledMods>\\s*<desc>)[^<]*(</desc>)", "$1" + Matcher.quoteReplacement(escapeXml(label)) + "$2");
-        if (portrait != null && !portrait.isEmpty()) xml = replaceTag(xml, "portraitName", escapeXml(portrait));
-        xml = replaceTag(xml, "characterLevel", "1");
-        Files.write(desc.toPath(), xml.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /**
      * A downloaded copy still names the host's save folder in campaign.xml
      * ({@code <saveDirName>save_horror_8074...</saveDirName>}), and the game
      * saves into the folder named there, not the one it loaded from. So a

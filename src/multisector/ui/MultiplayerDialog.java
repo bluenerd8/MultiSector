@@ -190,7 +190,9 @@ public class MultiplayerDialog extends BaseCustomDialogDelegate implements Dialo
                 } else {
                     lastJoinAddress = address;
                     rememberAddress();
-                    s.join(address, MultiSectorConfig.getPort(), playerName());
+                    // This copy's character's name, once there is one: the same player every way they come back in.
+                    s.join(address, MultiSectorConfig.getPort(),
+                            multisector.character.ProfileApplier.sessionName(playerName()));
                 }
             }
         } else if (BTN_CHOOSE.equals(id)) {

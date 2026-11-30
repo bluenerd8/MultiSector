@@ -128,6 +128,7 @@ public class MultiSectorModPlugin extends BaseModPlugin {
      */
     @Override
     public void beforeGameSave() {
+        multisector.sync.CharacterVault.beforeSave(); // where friends are now, from their fleets (before those go)
         PuppetManager.removeAll();
         multisector.ui.PlayersIntel.removeAll(); // players and pings on the sector map
         multisector.sync.MapMarks.removeAll(); // and on the system and hyperspace maps

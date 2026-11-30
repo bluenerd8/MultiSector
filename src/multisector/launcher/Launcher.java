@@ -875,7 +875,9 @@ public final class Launcher {
                     });
                     final long elapsed = System.currentTimeMillis() - started;
                     removeOldCopies(result.folder);
-                    final String label = labelDownload(result.folder, info.hostName);
+                    // The save keeps its own name in the Load list (the host's save, as they named it): no player names.
+                    final String label = info.characterName == null || info.characterName.trim().isEmpty()
+                            ? "the newest MultiSector save" : info.characterName.trim();
                     String[] hp = LobbyClient.splitAddress(info.address);
                     writeSession("join", hp[0], info.gamePort, name, info.characterName,
                             GameInstall.readSeed(result.folder), result.zipHash);
@@ -1097,21 +1099,6 @@ public final class Launcher {
         } catch (IOException e) {
             error(e.getMessage());
         }
-    }
-
-    /**
-     * Shows the downloaded save in the game's Load list as "Bob - Alice's world"
-     * instead of under the host's character name. Returns the label.
-     */
-    private String labelDownload(File folder, String hostName) {
-        String me = nameField.getText().trim();
-        String label = (me.isEmpty() ? "MultiSector" : me) + " - " + hostName + "'s world";
-        try {
-            GameInstall.relabel(folder, label, null);
-        } catch (IOException e) {
-            log("Couldn't rename the save in the Load list: " + e.getMessage());
-        }
-        return label;
     }
 
     /** The character exported in the game (F8, Export character), or null. */

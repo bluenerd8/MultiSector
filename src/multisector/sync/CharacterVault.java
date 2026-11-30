@@ -118,6 +118,35 @@ public final class CharacterVault {
         }
     }
 
+    /**
+     * Host, just before every save (before the players' fleets are taken off the map): where each friend who's
+     * on is right now goes into their character, from their fleet on our map. Their own copy is sent every two
+     * minutes at most, so without this a save could keep them where they were a while ago.
+     */
+    public static void beforeSave() {
+        Session s = Session.get();
+        if (s.getState() != Session.State.HOSTING || playing.isEmpty()) return;
+        Map<String, String> all = all(false);
+        if (all == null) return;
+        for (Map.Entry<String, Integer> e : playing.entrySet()) {
+            int pid = e.getValue();
+            if (!s.isPlayerHere(pid)) continue;
+            com.fs.starfarer.api.campaign.CampaignFleetAPI f = PuppetManager.fleetOf(pid);
+            String text = all.get(e.getKey());
+            if (f == null || f.getContainingLocation() == null || text == null) continue;
+            try {
+                JSONObject d = new JSONObject(text);
+                com.fs.starfarer.api.campaign.LocationAPI loc = f.getContainingLocation();
+                d.put("where", new JSONObject()
+                        .put("loc", loc.isHyperspace() ? multisector.net.FleetState.HYPERSPACE : loc.getId())
+                        .put("x", f.getLocation().x).put("y", f.getLocation().y));
+                all.put(e.getKey(), d.toString());
+            } catch (Exception ex) {
+                log.warn("[MultiSector] couldn't note where " + s.playerName(pid) + " is for the save", ex);
+            }
+        }
+    }
+
     /** Friend: the host refused our character: someone else is playing it. */
     static void refused(Session s, Session.PlayerMessage m, JSONObject j) {
         if (s.getState() != Session.State.CONNECTED || m.from != Session.hostId()) return;

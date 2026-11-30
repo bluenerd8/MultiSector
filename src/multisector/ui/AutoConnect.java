@@ -88,7 +88,10 @@ public final class AutoConnect {
             }
             if (session.isActive()) session.stop();
             MultiplayerDialog.setLastJoinAddress(host + (port != NetConfig.DEFAULT_PORT ? ":" + port : ""));
-            session.join(host, port, name);
+            // As the character in this copy, the name we first joined with (not the launcher's): the same player.
+            String as = ProfileApplier.sessionName(name);
+            if (!as.equals(name)) log.info("[MultiSector] joining as " + as + " (this copy's character), not " + name);
+            session.join(host, port, as);
             notice("Joining " + host + "...");
         }
     }

@@ -1184,6 +1184,19 @@ Before, a joining player's new character started wherever the host's fleet was i
   - A new PC finds its character in the selector (pre-picked by player name). A second player picking a character someone is on as gets "X is already playing ..." and is disconnected.
   - Restore character... is used once and then the host's copy wins again.
 
+## 49. Fix: one player, one name; friends' positions current in every host save
+
+From the test logs (30 Nov):
+- **"Their colony turned independent."** Febs saved their own copy by accident, then loaded it from the game's Load menu. A player joins under the name they connect with, and colonies are tagged with it (`ColonySync.OWNER`), as are contacts and blueprints (`WorldBound`).
+  - **Two join paths used two names.** The character chooser and the start options join with the character's name ("Febs"). Loading an already-played copy (`AutoConnect`) and the F8 window joined with the launcher's name ("Leong Mun Hong").
+  - **So Febs's game took Loutron for another player's colony** ("colony Loutron is Febs's: visit and trade only"), and showed it under its faction slot. Until a slot gets its player's name and flag, it has the independent traders' logo, so it looked independent. The host's world never changed it.
+  - **Now `ProfileApplier.sessionName`:** once a character is chosen in a copy, every way of joining from it (`AutoConnect`, the F8 window, and reconnects, which reuse the last join) uses that character's name. Before a character is chosen, it's the launcher's name. Hosting is unchanged.
+- **"Spawned next to the host instead of at home."** The host had saved copies of the game by hand (three slots in one session) and loaded `save_kongobongo_6121…`, an earlier one. A friend's fresh copy then brings in their character as that save has them, position included: the world and its players go back together (section 48). That's as designed.
+  - **The real gap:** a friend's character reaches the host every 2 minutes at most, so a save could keep them where they were up to 2 minutes earlier.
+  - **Now `CharacterVault.beforeSave`:** in `beforeGameSave`, before the players' fleets are taken off the map, the host writes each connected friend's position, read from their fleet on its map, into their character in the save.
+- **Tip for hosts:** saving a copy, or loading an earlier save, rewinds everyone with the world. Load the newest save to carry on.
+- **No player names in downloaded copies.** The launcher used to name a download's folder after the host's launcher name (`save_MultiSector_leongd`), and relabel it in the game's Load list as "<your name> - <host>'s world". Now the folder is named after the save's own captain (`save_MultiSector_<captain>`; the prefix stays, since it's how downloads are told apart from your own saves and the only folders ever deleted). The save keeps its own name and captain in the Load list, as the host saved it. Older `save_MultiSector_<host>` folders of the same world are removed after the next download.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

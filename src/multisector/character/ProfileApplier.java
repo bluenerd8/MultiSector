@@ -91,6 +91,20 @@ public final class ProfileApplier {
         return msg;
     }
 
+    /**
+     * The name to join a session with from this copy. Once a character is chosen here, it's that character's
+     * name (as the character chooser joins with), so every way back in (reloading this copy, the F8 window,
+     * reconnecting) is the same player to the host: colonies, contacts and blueprints are kept under it.
+     * Before a character is chosen, {@code fallback} (the launcher's name).
+     */
+    public static String sessionName(String fallback) {
+        if (appliedFor() == null) return fallback;
+        PersonAPI p = Global.getSector().getPlayerPerson();
+        String n = p == null || p.getName() == null ? "" : p.getName().getFullName();
+        n = n == null ? "" : n.trim().replaceAll("\\s+", " ");
+        return n.isEmpty() ? fallback : n;
+    }
+
     // ================================================================ which character
 
     private static final String CHARACTER_ID_KEY = "multisector_characterId";
