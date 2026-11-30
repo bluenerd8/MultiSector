@@ -386,6 +386,7 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     }
 
     public void processCampaignInputPreCore(List<InputEventAPI> events) {
+        blockQuickload(events);
         if (!ClockSync.isMapView()) return;
         CampaignUIAPI ui = Global.getSector().getCampaignUI();
         Session ses = Session.get();
@@ -474,6 +475,27 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
             Global.getSettings().writeTextFileToCommon(REJOIN_FILE, j.toString());
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't ask the launcher for a fresh copy", e);
+        }
+    }
+
+    /**
+     * F9, the game's quickload, does nothing in a friend's copy of the host's world (unless {@code allowOldCopy}):
+     * it loads an older save of the copy, which is how the world and the player's character fall behind the
+     * host's. Only the default key: a player who rebinds it, or uses a Load menu, is caught when they connect
+     * (the copy is then out of date). Quicksave (F5) stays: a friend's save makes the host save the world.
+     */
+    private static void blockQuickload(List<InputEventAPI> events) {
+        if (events == null || MultiSectorConfig.isAllowOldCopy()) return;
+        if (Session.get().getState() == Session.State.HOSTING) return; // the host's own world: theirs to load
+        if (multisector.character.ProfileApplier.appliedFor() == null) return; // not a friend's copy
+        for (InputEventAPI e : events) {
+            if (e.isConsumed() || !e.isKeyboardEvent() || e.getEventValue() != org.lwjgl.input.Keyboard.KEY_F9) continue;
+            e.consume(); // down and up both, so the game never sees it
+            if (e.isKeyDownEvent()) {
+                log.info("[MultiSector] quickload blocked: this is a copy of the host's world");
+                Session.get().notice("Quickload is off in the host's world: an older save of your copy would put "
+                        + "you behind everyone. " + MultiSectorConfig.getHotkeyName() + " has Get a fresh copy.");
+            }
         }
     }
 

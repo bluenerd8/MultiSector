@@ -1212,6 +1212,10 @@ From the test logs (30 Nov):
   - **Only a fresh copy** (`allowOldCopy`, default false). The out-of-date prompt offers only "Get a fresh copy", and Escape does the same. The fresh copy brings the character in from the host's save. `allowOldCopy: true` brings back "Play on in this copy".
   - **Leaving such a copy doesn't export its character.** It's the old one, and mustn't write over the newer one on the PC.
 - **Playing an old copy offline is still possible.** It's caught on connecting: only a fresh copy, with the character from the host's save, so offline progress doesn't carry over.
+- **Quickload (F9) is blocked in a friend's copy** (`SessionGuard.blockQuickload`, unless `allowOldCopy`). Any copy with a character chosen in it qualifies, connected or not; the host's own world doesn't. The campaign input listener consumes the key's events before the game sees them, and the player is told why.
+  - **Not yet tested:** that the game's quickload ignores consumed events.
+  - **Only the default key is caught.** A rebound key, the in-game menu's Load and the main menu's Load can't be blocked by a mod; those are caught on connecting, as above.
+  - **Quicksave (F5) stays:** a friend's save makes the host save the world.
 
 ## Still to do (roadmap)
 
