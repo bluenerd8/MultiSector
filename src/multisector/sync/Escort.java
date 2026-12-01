@@ -25,8 +25,9 @@ import org.lwjgl.util.vector.Vector2f;
  *     through jump points too. Clicking somewhere else on the map (or their
  *     leaving the game) ends it.</li>
  * <li><b>Menus don't anchor you</b> ({@code keepMovingInMenus}): Starsector
- *     stops your fleet while the cargo, refit, character or map screen is
- *     open, but the shared world keeps going. Your fleet keeps flying its
+ *     stops your fleet while the cargo, refit, character, map or intel screen,
+ *     the Esc menu or one of this mod's windows is open, but the shared world
+ *     keeps going. Your fleet keeps flying its
  *     course meanwhile, so the others don't see you frozen in place. Off,
  *     or in dialogs (docked, talking), it stays put.</li>
  * </ul>
@@ -264,12 +265,9 @@ public final class Escort implements EveryFrameScript {
 
     // ================================================================ menus
 
-    /** In the cargo, refit, character or map screen (not a dialog), with the world running and moving us on. */
+    /** In a menu (core screens, the Esc menu, this mod's windows; see ClockSync.inMenu), with the world running. */
     private static boolean inMenu(Session s) {
-        CampaignUIAPI ui = Global.getSector().getCampaignUI();
-        CampaignFleetAPI me = Global.getSector().getPlayerFleet();
-        return keepMoving && ui != null && ui.getCurrentCoreTab() != null && ui.getCurrentInteractionDialog() == null
-                && me != null && me.getBattle() == null && worldRunning(s);
+        return keepMoving && ClockSync.inMenu() && worldRunning(s);
     }
 
     /**

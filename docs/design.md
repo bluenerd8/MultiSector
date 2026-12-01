@@ -1346,9 +1346,19 @@ The game's Esc menu (a panel in `com.fs.starfarer.campaign.save`, no API) has Sa
 - **`friendHomeworldNeighbours`**: `emptyOnly` (systems with no colonies, near then within 45,000), `emptyFirst` (default, as before: empty, then with colonies, then far), or `allow` (any system, best planet wins, as Nexerelin's own default).
 - **`friendHomeworldExclude`** (default `["ithaca"]`): planets never given, by id or name, for story planets in unclaimed systems or mods' ones.
 - The search log line now counts claimed systems skipped.
-- **Set from the launcher's "Host settings" tab:** a checkbox, a choice of the three system modes and a planet list, saved as you change them to a common file (`multisector_host_settings`). The host's game reads it again each time it picks a homeworld (`MultiSectorConfig.refreshHostSettings`), so changes apply without a restart and survive mod updates. It overrides `multisector.json`, whose values stay the defaults when the tab was never used.
+- **Set from the launcher's "Host settings" tab:** a choice of the three system modes and a planet list (avoiding claimed systems is always on there; only `multisector.json` turns it off, and the tab's file can't), saved as you change them to a common file (`multisector_host_settings`). The host's game reads it again each time it picks a homeworld (`MultiSectorConfig.refreshHostSettings`), so changes apply without a restart and survive mod updates. It overrides `multisector.json`, whose values stay the defaults when the tab was never used.
 
 **Not tested in a game yet.** To check: a friend takes the own-faction start; the host's log has "homeworld search (...): ... N claimed" and a planet outside Penelope's Star, Duzahk and Tia-Taxet.
+
+## 60. Every menu keeps the fleet moving; leaving a planet no longer flies off
+
+**Menus** (`ClockSync.inMenu`, used by the clock and by `Escort`'s menu movement): besides the core screens, the Esc menu and this mod's own windows (F8, players, chat: dialogs on our own fleet) now count. The date follows the world in small steps there, and the fleet flies its course, as in the core screens since section 20. A dialog with a planet, station or other fleet still doesn't: docked or in an encounter, the fleet stays put (vanilla too).
+
+**Leaving a planet:** `Docking.reattach` put the fleet back beside the planet after the date caught up, but its course was still the spot it flew to when it docked, where the planet was then, so it flew off there as the dialog closed. Now it's also stopped there (course set to where it is, no velocity). It was also pulled back to the planet at every catch-up step for 5 s, even after a new course; now a course of the player's own lets it go.
+
+**Docked, the planets don't freeze any more** (`ClockSync.docked`: a dialog with a planet or station, and the trade or refit screens opened from it). Like a menu, the date follows the world in small steps and the planets here keep orbiting (`ClockAccess.follow`), and `Docking.reattach` keeps the fleet at the same spot beside the one it's docked at, every step. Before, everything here froze until the dialog closed, then jumped. A dialog with another fleet still waits and catches up after. If nobody is on the map, the world itself holds (`holdWhileEveryoneBusy`), so nothing moves then either, as before.
+
+**Not tested in a game yet.** To check: Esc menu and F8 open while moving (the others see the fleet go on); dock at a planet a while (the planet and your fleet move together, the date runs) with someone on the map, leave, and the fleet stays beside the planet; click away at once and it goes.
 
 ## Still to do (roadmap)
 

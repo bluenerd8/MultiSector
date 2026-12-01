@@ -275,8 +275,6 @@ public final class Launcher {
 
     // ---------------------------------------------------------------- host settings
 
-    private final javax.swing.JCheckBox avoidClaimedBox = new javax.swing.JCheckBox(
-            "Keep friends' homeworlds out of systems a faction claims");
     private static final String[] NEIGHBOUR_KEYS = {"emptyFirst", "emptyOnly", "allow"};
     private final javax.swing.JComboBox<String> neighboursBox = new javax.swing.JComboBox<String>(new String[]{
             "Empty systems first, then ones with colonies (default)",
@@ -288,6 +286,7 @@ public final class Launcher {
     /**
      * Settings the host's game uses: where friends who take Nexerelin's "Own faction" start get their
      * homeworld. Written to a common file the game reads each time it picks one, so changes apply at once.
+     * Claimed systems are always avoided (only multisector.json can change that).
      */
     private JComponent hostSettingsTab() {
         loadHostSettings();
@@ -296,7 +295,6 @@ public final class Launcher {
                 saveHostSettings();
             }
         };
-        avoidClaimedBox.addActionListener(save);
         neighboursBox.addActionListener(save);
         excludeField.addActionListener(save);
         excludeField.addFocusListener(new java.awt.event.FocusAdapter() {
@@ -305,13 +303,10 @@ public final class Launcher {
                 saveHostSettings();
             }
         });
-        avoidClaimedBox.setToolTipText("Penelope's Star (Ithaca) is the Luddic Church's, Duzahk and Tia-Taxet the Hegemony's, and any "
-                + "system with a territorial faction's colony is theirs. A colony there angers them. Only used if nowhere else will do.");
         JButton reset = new JButton("Back to defaults");
         reset.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 loadingHostSettings = true;
-                avoidClaimedBox.setSelected(true);
                 neighboursBox.setSelectedIndex(0);
                 excludeField.setText("ithaca");
                 loadingHostSettings = false;
@@ -320,9 +315,8 @@ public final class Launcher {
         });
         return column(
                 label("Friends' homeworlds: when a friend takes Nexerelin's \"Own faction\" start, your game picks their planet."),
-                avoidClaimedBox,
-                label("      Claimed systems anger their faction (the Luddic Church's Penelope's Star, where Ithaca is; the Hegemony's"),
-                label("      Duzahk and Tia-Taxet; any system with a territorial faction's colony). Only used if nowhere else will do."),
+                label("    Systems a faction claims are always avoided (the Luddic Church's Penelope's Star, where Ithaca is; the"),
+                label("    Hegemony's Duzahk and Tia-Taxet; any system with a territorial faction's colony). Your own start is Nexerelin's."),
                 row(label("Systems to use:"), neighboursBox),
                 row(label("Never give these planets (names, comma separated):"), excludeField),
                 row(reset),
@@ -332,13 +326,11 @@ public final class Launcher {
     private void loadHostSettings() {
         loadingHostSettings = true;
         try {
-            avoidClaimedBox.setSelected(true);
             neighboursBox.setSelectedIndex(0);
             excludeField.setText("ithaca");
             String t = game.readCommon(NetConfig.HOST_SETTINGS_FILE);
             if (t == null || t.trim().isEmpty()) return;
             org.json.JSONObject j = new org.json.JSONObject(t);
-            avoidClaimedBox.setSelected(j.optBoolean("friendHomeworldAvoidClaimed", true));
             String nb = j.optString("friendHomeworldNeighbours", "emptyFirst");
             for (int i = 0; i < NEIGHBOUR_KEYS.length; i++) if (NEIGHBOUR_KEYS[i].equals(nb)) neighboursBox.setSelectedIndex(i);
             org.json.JSONArray ex = j.optJSONArray("friendHomeworldExclude");
@@ -369,14 +361,12 @@ public final class Launcher {
             }
             int nb = Math.max(0, neighboursBox.getSelectedIndex());
             String json = new org.json.JSONObject()
-                    .put("friendHomeworldAvoidClaimed", avoidClaimedBox.isSelected())
                     .put("friendHomeworldNeighbours", NEIGHBOUR_KEYS[nb])
                     .put("friendHomeworldExclude", ex).toString();
             if (json.equals(savedHostSettings)) return;
             game.writeCommon(NetConfig.HOST_SETTINGS_FILE, json);
             savedHostSettings = json;
-            log("Host settings saved: friends' homeworlds " + (avoidClaimedBox.isSelected() ? "avoid" : "may use")
-                    + " claimed systems; " + neighboursBox.getSelectedItem() + "; never " + (ex.length() == 0 ? "nothing excluded" : ex.join(", ").replace("\"", "")) + ".");
+            log("Host settings saved: friends' homeworlds: " + neighboursBox.getSelectedItem() + "; never " + (ex.length() == 0 ? "nothing excluded" : ex.join(", ").replace("\"", "")) + ".");
         } catch (Exception e) {
             log("Couldn't save the host settings: " + e.getMessage());
         }

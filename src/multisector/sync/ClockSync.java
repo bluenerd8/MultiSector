@@ -195,8 +195,9 @@ public class ClockSync implements EveryFrameScript {
                     wasHostFast = false;
                 }
             }
-            // In a menu our game stands still but the world doesn't: our date follows it, a small step each frame.
-            if (inMenu() && clock.isRunning()) {
+            // In a menu, or docked, our game stands still but the world doesn't: our date (and the planets here)
+            // follow it, a small step each frame.
+            if ((inMenu() || docked()) && clock.isRunning()) {
                 long shared = clock.now(nanos);
                 long behind = shared - local;
                 if (behind > 0 && behind < DAY) ClockAccess.follow(shared);
@@ -221,12 +222,29 @@ public class ClockSync implements EveryFrameScript {
         return Keyboard.isKeyDown(fastKey) || (fastKey == Keyboard.KEY_LSHIFT && Keyboard.isKeyDown(Keyboard.KEY_RSHIFT));
     }
 
-    /** In the cargo, refit, character, intel or map screen, not a dialog (docked, talking) and not a battle. */
+    /**
+     * Docked: in a dialog with a planet or station (not another fleet). Our game stands still there, but the
+     * world doesn't: the date follows it in small steps, the planets here keep orbiting, and the fleet rides
+     * along with what it's docked at (Docking). Before, everything here froze until the dialog closed, then
+     * jumped.
+     */
+    static boolean docked() {
+        return !isMapView() && !inMenu() && Docking.current() != null;
+    }
+
+    /**
+     * A menu rather than the map, where our game stands still but the world (and our fleet) goes on: a core
+     * screen (map, cargo, refit, character, intel...), the Esc menu, or one of this mod's windows (F8, players,
+     * chat: dialogs on our own fleet, a core screen opened from them too). Not a dialog with a planet, station
+     * or another fleet: docked, the fleet rides with the planet instead (docked()); in an encounter it stays put.
+     */
     static boolean inMenu() {
         CampaignUIAPI ui = Global.getSector().getCampaignUI();
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
-        return ui != null && ui.getCurrentCoreTab() != null && ui.getCurrentInteractionDialog() == null
-                && me != null && me.getBattle() == null;
+        if (ui == null || me == null || me.getBattle() != null) return false;
+        com.fs.starfarer.api.campaign.InteractionDialogAPI d = ui.getCurrentInteractionDialog();
+        if (d != null) return d.getInteractionTarget() == me;
+        return ui.getCurrentCoreTab() != null || ui.isShowingMenu();
     }
 
     // ================================================================ friends
@@ -242,8 +260,9 @@ public class ClockSync implements EveryFrameScript {
 
         boolean map = isMapView();
         boolean menu = !map && inMenu();
-        if (!map && !menu) {
-            wasMapView = false; // a dialog: the date catches up once it closes (Docking keeps us by the planet)
+        boolean docked = !map && !menu && docked();
+        if (!map && !menu && !docked) {
+            wasMapView = false; // a dialog with another fleet: the date catches up once it closes
             return;
         }
         SectorAPI sector = Global.getSector();
@@ -293,7 +312,7 @@ public class ClockSync implements EveryFrameScript {
             ClockAccess.payUp(here); // somewhere new: its planets are where they'd be by now
         }
         // In a menu our game stands still, but the world goes on (fast-forward too): the date follows it the same way.
-        boolean smooth = following || (menu && !st.isStopped());
+        boolean smooth = following || ((menu || docked) && !st.isStopped());
         if (smooth && diff > 0 && diff < DAY) {
             ClockAccess.follow(target);
         } else if (Math.abs(diff) > (st.isStopped() ? STOPPED_SNAP : CLIENT_DRIFT)) {

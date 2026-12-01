@@ -30,6 +30,8 @@ final class Docking {
     private static SectorEntityToken last;
     private static float dx, dy;
     private static long seenNanos;
+    /** Where we last put the fleet beside it: the fleet's course still pointing there means no new order yet. */
+    private static org.lwjgl.util.vector.Vector2f placed;
 
     private Docking() {
     }
@@ -55,19 +57,40 @@ final class Docking {
         dx = me.getLocation().x - t.getLocation().x;
         dy = me.getLocation().y - t.getLocation().y;
         seenNanos = System.nanoTime();
+        placed = null;
     }
 
-    /** After orbits were turned forward: put the fleet back beside what it was docked at. */
+    /**
+     * After orbits were turned forward: put the fleet back beside what it was docked at, and stopped there.
+     * Its course was still the spot it flew to when it docked (where the planet was then): left as it was,
+     * the fleet flew off to that empty spot as soon as the dialog closed. Once the player sets a course of
+     * their own, it's let go (no pulling it back for the rest of the few seconds).
+     */
     static void reattach() {
         SectorEntityToken t = last;
         if (t == null || System.nanoTime() - seenNanos > KEEP_NANOS) return;
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
         if (me == null || t.getContainingLocation() != me.getContainingLocation()) return;
-        me.setLocation(t.getLocation().x + dx, t.getLocation().y + dy);
+        if (current() == null && placed != null) {
+            org.lwjgl.util.vector.Vector2f dest = me.getMoveDestination();
+            if (dest != null && Math.abs(dest.x - placed.x) + Math.abs(dest.y - placed.y) > 1f) {
+                last = null; // a course of the player's own: theirs from here
+                return;
+            }
+        }
+        float x = t.getLocation().x + dx, y = t.getLocation().y + dy;
+        me.setLocation(x, y);
+        if (current() == null) {
+            // Out of the dialog: stopped beside it, not flying to where it was.
+            me.setMoveDestination(x, y);
+            me.getVelocity().set(0f, 0f);
+            placed = new org.lwjgl.util.vector.Vector2f(x, y);
+        }
     }
 
     /** A save is loading: the remembered entity belonged to the old world. */
     static void forget() {
         last = null;
+        placed = null;
     }
 }

@@ -82,8 +82,9 @@
 	# at your last save has joined. Unpausing stops the wait.
 	"waitForAllPlayers":false,
 
-	# Starsector stops your fleet while the cargo, refit, character or map screen is open,
-	# but the shared world keeps going. On: your fleet keeps flying meanwhile, following a
+	# Starsector stops your fleet while a menu is open (cargo, refit, character, map, intel,
+	# the Esc menu, MultiSector's own windows), but the shared world keeps going. Docked at a
+	# planet or talking to a fleet, it stays put either way. On: your fleet keeps flying meanwhile, following a
 	# course you plot on the map screen and any player you escort (jumps wait for the map).
 	# Off: it stays put (anchored) until you close the screen. Also switchable in F8.
 	"keepMovingInMenus":true,
@@ -133,7 +134,8 @@
 	# Host only: where a friend who takes Nexerelin's "Own faction" start gets their homeworld.
 	# Systems a faction claims (Penelope's Star by the Luddic Church, Duzahk and Tia-Taxet by
 	# the Hegemony, or any system with a territorial faction's colony) anger that faction and
-	# bring punitive expeditions. True: never used unless nowhere else will do.
+	# bring punitive expeditions. True: never used unless nowhere else will do. Only here (not in
+	# the launcher's Host settings tab, which has the two settings below).
 	"friendHomeworldAvoidClaimed":true,
 	# emptyOnly: only systems with no colonies at all. emptyFirst: those first, then systems
 	# with colonies. allow: any system, best planet wins (Nexerelin's own default).

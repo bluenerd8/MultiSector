@@ -203,7 +203,7 @@ public final class MultiSectorConfig {
             String t = Global.getSettings().readTextFileFromCommon(multisector.net.NetConfig.HOST_SETTINGS_FILE);
             if (t == null || t.trim().isEmpty()) return;
             JSONObject j = new JSONObject(t);
-            if (j.has("friendHomeworldAvoidClaimed")) friendHomeworldAvoidClaimed = j.optBoolean("friendHomeworldAvoidClaimed", true);
+            // Avoiding claimed systems isn't the launcher's to change: only multisector.json.
             String nb = j.optString("friendHomeworldNeighbours", "");
             if (nb.equals("emptyOnly") || nb.equals("emptyFirst") || nb.equals("allow")) friendHomeworldNeighbours = nb;
             org.json.JSONArray ex = j.optJSONArray("friendHomeworldExclude");
