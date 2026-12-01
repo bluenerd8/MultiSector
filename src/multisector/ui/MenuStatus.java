@@ -33,6 +33,8 @@ import java.util.List;
  *     when Continue is used), and this picks the main menu's own CONTINUE.</li>
  * <li><b>Get a fresh copy</b> writes the same request as the game's F8 "Get a
  *     fresh copy" ({@link NetConfig#REJOIN_FILE}), with the launcher's last host.</li>
+ * <li><b>The main menu's own Continue and New Game are off</b> while this panel
+ *     is up; <b>Play on my own</b> puts the panel away and turns them back on.</li>
  * </ul>
  * A real game panel ({@code createCustom}) added to the screen: its buttons are
  * clicked through the UI's own input, as the main menu's are. (The first try
@@ -47,7 +49,9 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
     private static final long FRESH_MS = 2L * 60L * 1000L;
     private static final long READY_MS = 30L * 60L * 1000L;
     private static final float W = 320f;
-    private static final float H = 170f;
+    private static final float H = 200f;
+    /** The main menu's own buttons that are off during a MultiSector join: the friend's world comes from the launcher. */
+    private static final java.util.Set<String> LOCKED = new java.util.HashSet<String>(java.util.Arrays.asList("Continue", "New Game"));
 
     private static UIPanelAPI attachedTo;
     private static CustomPanelAPI panel;
@@ -60,11 +64,23 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
     private static String joinName = "";
     private static boolean clicked;
     private static long freshAskedAt;
+    private static long sessionAt;
+    private static long statusAt;
+    /** "Play on my own": the panel and the locks stay away until the launcher starts a new join or says something new. */
+    private static long dismissedSession = -1;
+    private static long dismissedStatus = -1;
+    /** The main menu's own buttons we turned off (Continue, New Game), to turn back on. */
+    private static final java.util.List<ButtonAPI> lockedButtons = new java.util.ArrayList<ButtonAPI>();
+    private static boolean warnedMissing;
     private float sinceRead = 99f;
 
     @Override
     public void advance(float amount, List<InputEventAPI> events) {
         if (Global.getCurrentState() != GameState.TITLE) return;
+        // Every frame: the main menu turns Continue back on by itself (after a dialog, say).
+        for (ButtonAPI b : lockedButtons) {
+            if (b.isEnabled()) b.setEnabled(false);
+        }
         sinceRead += amount;
         if (sinceRead < 0.5f) return;
         sinceRead = 0f;
@@ -72,9 +88,65 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
             readSession();
             readStatus();
             show();
+            lockMenu(panel != null);
         } catch (Throwable t) {
             log.warn("[MultiSector] main menu panel failed", t);
         }
+    }
+
+    // ================================================================ the main menu's own Continue and New Game
+
+    /**
+     * While the panel is up (a MultiSector join), the main menu's Continue and New Game are off: the world to play
+     * is the host's, from "Join the host's world". Continue would load whatever save was last played, New Game a
+     * world nobody else is in. Load Game stays (a load is checked after it). "Play on my own" turns them back on.
+     */
+    private static void lockMenu(boolean lock) {
+        if (!lock) {
+            if (lockedButtons.isEmpty()) return;
+            for (ButtonAPI b : lockedButtons) b.setEnabled(true);
+            lockedButtons.clear();
+            log.info("[MultiSector] main menu: Continue and New Game back on");
+            return;
+        }
+        java.util.List<ButtonAPI> found = new java.util.ArrayList<ButtonAPI>();
+        try {
+            findButtons(Global.getSettings().getScreenPanel(), found, 0);
+        } catch (Throwable t) {
+            if (!warnedMissing) log.warn("[MultiSector] main menu: couldn't look for Continue and New Game", t);
+            warnedMissing = true;
+            return;
+        }
+        if (found.isEmpty()) {
+            if (!warnedMissing) log.warn("[MultiSector] main menu: no Continue or New Game buttons found (another game version?)");
+            warnedMissing = true;
+            return;
+        }
+        boolean fresh = !lockedButtons.containsAll(found);
+        for (ButtonAPI b : found) {
+            if (b.isEnabled()) b.setEnabled(false);
+            if (!lockedButtons.contains(b)) lockedButtons.add(b);
+        }
+        if (fresh) log.info("[MultiSector] main menu: Continue and New Game off during the join (" + found.size() + ")");
+    }
+
+    /** The game's own main menu buttons, by label: the main menu widget's UI tree (no API for the main menu). */
+    private static void findButtons(Object screen, java.util.List<ButtonAPI> out, int depth) {
+        for (Object child : UiWalk.children(screen)) findMenu(child, out, 0);
+    }
+
+    /** The main menu widget (com.fs.starfarer.title.C) somewhere on the screen; its buttons by label. */
+    private static void findMenu(Object node, java.util.List<ButtonAPI> out, int depth) {
+        if (node == null || node == panel || depth > 4) return;
+        if (node instanceof com.fs.starfarer.title.C) {
+            UiWalk.buttons(node, LOCKED, out, panel, 0);
+            return;
+        }
+        for (Object c : UiWalk.children(node)) findMenu(c, out, depth + 1);
+    }
+
+    private static boolean dismissed() {
+        return dismissedSession >= 0 && sessionAt == dismissedSession && (kind.isEmpty() || statusAt <= dismissedStatus);
     }
 
     // ================================================================ what to show
@@ -97,6 +169,7 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
             }
             kind = k;
             text = j.optString("text", "");
+            statusAt = j.optLong("at", 0);
         } catch (Exception e) {
             kind = "";
             text = "";
@@ -116,6 +189,7 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
             int port = s.optInt("port", NetConfig.DEFAULT_PORT);
             joinAddress = s.optString("host") + (port != NetConfig.DEFAULT_PORT ? ":" + port : "");
             joinName = s.optString("name", "Player");
+            sessionAt = s.optLong("createdAt", 0);
         } catch (Exception e) {
             joinAddress = "";
         }
@@ -134,7 +208,7 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
 
     private static void show() {
         UIPanelAPI screen = Global.getSettings().getScreenPanel();
-        boolean wanted = !kind.isEmpty() || !joinAddress.isEmpty();
+        boolean wanted = (!kind.isEmpty() || !joinAddress.isEmpty()) && !dismissed();
         if (screen == null) return;
         if (!wanted) {
             if (panel != null && attachedTo == screen) screen.removeComponent(panel);
@@ -163,6 +237,7 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
         join.setEnabled(ready());
         ButtonAPI fresh = content.addButton("Get a fresh copy", "fresh", W - 10f, 26f, 6f);
         fresh.setEnabled(freshLive());
+        content.addButton("Play on my own (Continue, New Game back)", "own", W - 10f, 22f, 6f);
         Color c = "error".equals(kind) ? new Color(255, 110, 90) : "ready".equals(kind) ? new Color(120, 230, 120)
                 : kind.isEmpty() ? Misc.getGrayColor() : new Color(240, 210, 90);
         content.addPara(line, c, 8f);
@@ -175,6 +250,13 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
         public void buttonPressed(Object id) {
             if ("join".equals(id)) join();
             else if ("fresh".equals(id)) askFresh();
+            else if ("own".equals(id)) {
+                dismissedSession = sessionAt;
+                dismissedStatus = statusAt;
+                log.info("[MultiSector] main menu: playing on our own; the MultiSector panel is put away");
+                lockMenu(false); // the panel itself goes on the next look (not from inside its own click)
+                return;
+            }
             built = ""; // redraw with the new state
         }
     }
@@ -218,6 +300,7 @@ public final class MenuStatus extends BaseEveryFrameCombatPlugin {
     /** Joined (or hosting) a world: the launcher's last line is done with, and the panel goes with the menu. */
     public static void clear() {
         clicked = false;
+        lockedButtons.clear(); // that main menu is gone
         panel = null;
         attachedTo = null;
         built = "";

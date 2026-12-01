@@ -50,6 +50,7 @@ public class MultiSectorModPlugin extends BaseModPlugin {
                 + " (built " + BuildInfo.BUILT_AT + ")");
         SandboxProbe.runAll();
         MultiSectorConfig.load();
+        multisector.sync.ViewSystems.load(); // a mod's ship system that crashed the battle view last time
         multisector.ui.PlayersIntel.loadIcons();
         multisector.net.Session.get().setHoldWhileBusy(MultiSectorConfig.isHoldWhileEveryoneBusy());
         logAddresses();

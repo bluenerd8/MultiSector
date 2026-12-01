@@ -1293,6 +1293,63 @@ Continue never loaded the download; everyone used Load. The game doesn't pick th
 - **Now `MenuStatus` is a real game panel** (`createCustom`, added to the screen panel, top right) with game buttons. They're clicked through the UI's own input, as the main menu's own buttons are, so the load starts where Continue's does.
 - **Same contents as before:** "Join the host's world", "Get a fresh copy", and the launcher's line under them.
 
+## 56. The Esc menu's Save and Load are off in a friend's copy; the main menu's Continue and New Game during a join
+
+The game's Esc menu (a panel in `com.fs.starfarer.campaign.save`, no API) has Save, Save As, Load Game and Save & Exit.
+- **`MenuLock`**, from `SessionGuard`'s script (it runs while paused), finds the menu on the campaign screen panel while `isShowingMenu()`. It disables those four buttons every frame, found by label in the menu's UI tree (`UiWalk`: the game's panels and their public `getChildrenCopy()`). Load Game stays on with `allowOldCopy`.
+- **No java.lang.reflect.** The game refuses to load a mod class that uses `java.lang.reflect.Field` ("File access and reflection are not allowed to scripts"; the startup probe shows it). The first version of both locks read the menus' button fields that way, so the class wouldn't have loaded and the main-menu panel would have gone with it. Walking the UI tree needs none.
+- **A friend's copy** (`SessionGuard.friendsCopy`): not hosting, and connected or connecting, joined this load, a character applied, or the chooser pending. The same test now gates F5/F9, so a fresh download before the chooser is covered too.
+- **When the menu opens:** the character is exported (Exit doesn't save) and a notice says F5 asks the host to save.
+- **If the buttons aren't found** (another game version), one warning is logged and the menu is left as it is; the after-load checks (section 55) still catch a load.
+
+**The main menu's Continue and New Game are off while the MultiSector panel is up** (a join from the launcher in the last day, or a launcher message).
+- **Why:** Continue loads whatever was played last, and New Game starts a world nobody else is in. "Join the host's world" is the way in; it calls the menu's Continue action directly, so the disabled button doesn't stop it.
+- **How:** `MenuStatus` finds them by label under the main menu widget (`com.fs.starfarer.title.C`) in the screen's UI tree every half second. It turns them off again every frame, because the menu turns Continue back on by itself. Load Game stays on; a load is checked after it.
+- **"Play on my own"** (a third panel button) puts the panel away and turns both buttons back on, until the launcher starts a new join or writes a new message.
+
+## 57. Mods' ship systems shown in the battle view
+
+**Test:** a joiner flying an Apex Komodo saw its Entropy Consolidator (`apex_thorns`) "not work".
+- **On the leader's game it did work.** F is sent as `USE_SYSTEM` to `RemotePilot`. The system is a `STAT_MOD` (damage taken cut while active, a `DamageTakenModifier`, "thorn" shots on `unapply`) and doesn't depend on being the player's ship.
+- **The view never switched it on.** Mods' scripts were never run in the view (section 20's audit), so the joiner saw nothing.
+
+**Now:**
+- **Mods' systems of the self-contained kinds run in the view.** These are the `FORCIBLE_SYSTEMS` types (stat, engine, shield, reload, phase cloak). Teleports, drones and weapon systems are still never switched on, whoever made them. Setting: `viewModSystems` (default true).
+- **The risk is a crash mid-battle,** inside the engine's update where nothing can catch it. `ViewSystems` keeps a common file (`multisector_view_systems`). A mod system is written there as "trying" before it's first switched on, and moves to "ok" after 3 s of the view running. At the next game start, anything still "trying" means the game went down with it: it goes on the "bad" list and is shown without switching on from then on (logged). Deleting the file retries everything.
+- **Still not possible:** a mod system that only works for the player's own ship (reads `getPlayerShip`, or player input directly) still does nothing on the leader's game, where a joiner's ship is an allied one.
+
+## 58. Saving gaps closed; the battle view's objectives and effects
+
+**A friend's copy is never saved by the mod or the game:**
+- **Autosave** stays off in any friend's copy (`SessionGuard.friendsCopy`), not only while connected. A friend who dropped out and played on used to get an autosave: an old copy to load later.
+- **The host ending the session** no longer saves the copy before going to the main menu (only with `saveWithHost`). The character is exported as before.
+- **Any save made in a friend's copy is marked as theirs** (`PLAYED_KEY`), connected or not. Before, only saves made while connected were, so an offline save looked like a clean download when loaded, and could pass as the host's current world.
+- **Quickload and quicksave follow the player's own keys** (`QUICK_LOAD`, `QUICK_SAVE` through `getControlStringForEnumName`), not only F9 and F5.
+
+**Objectives in the joiner's view:**
+- `cstart` carries the leader's objectives (type, place, importance, owner). `MirrorCreation` places the same ones (`addObjective`), so the joiner sees them, and capture, control and assault orders from their command map reach the leader (who already matched an objective within 400 units).
+- Twice a second `cobj` sends who holds each one and the capture in progress. The capture bar lives in `BattleObjective`'s private `capOwner`, `capProgress` and `capDir`; `Capture` reads and writes them through method handles (`privateLookupIn`, which the sandbox allows). The view puts them back every frame, since its own ships near an objective would take it otherwise. If the handles can't be had, only the owner is copied (API).
+
+**Effects in the joiner's view** (the "not working" feel):
+- **Systems that can't simply be switched on** (teleports, drones, mine and drone strikes, mods' targeted ones): each time one starts on the leader's game, `csys` sends where it was aimed (the AI's `SYSTEM_TARGET_COORDS`, the flown ship's mouse, its target, or ahead) and its target ship. The view aims its ship the same way (mouse target, AI flag, ship target), clears its cooldown and charges, and gives it `USE_SYSTEM`: the game's own path, which sets every spot a teleport needs (the 0.0.3x crash came from `forceState`, which skips it). The flown ship's command block lets that one use through. Each is guarded like section 57 (`use:<id>` in `ViewSystems`). Setting: `viewSystemEffects` (default true).
+- **Armour damage marks:** once a second, each damaged ship's armour grid (16 levels a cell, two cells a byte, base64) goes out as `carmor` when it changed, and everything again every 15 s and to a newcomer. The view sets its ships' cells (`setArmorValue`); they can't be damaged themselves.
+- **Muzzle flashes and fire sounds:** each shot the view shows from the stream gets the weapon's muzzle flash (`spawnMuzzleFlashOrSmoke`) and its fire sound, once per weapon per update.
+
+**Not tested in a game yet.** To check: a teleporting ship (Wolf, Afflictor) and a drone ship in a joint battle, objectives changing hands and the capture bar, damage marks building up, flashes and sounds; the joiner's log for "switching on mod ship system" and "couldn't use".
+
+## 59. Friends' homeworlds stay out of claimed systems
+
+**Problem:** a friend taking Nexerelin's "Own faction" start was given Ithaca. Penelope's Star is claimed by the Luddic Church (`$claimingFaction`, set when the sector is made with `factionsClaimUnpopulatedCoreSystems`; Duzahk and Tia-Taxet are the Hegemony's the same way), and colonising it brings Luddic retribution. Nexerelin's own pick ignores claims, and ours favoured empty systems, which is exactly what those claimed systems are.
+
+**Host settings** (`multisector.json`), on top of what section 36's search already does like Nexerelin:
+- **`friendHomeworldAvoidClaimed`** (default true): every pass first skips systems the game counts as claimed (`Misc.getClaimingFaction`: the system's own `$claimingFaction`, or the strongest territorial faction with a colony there; players' colonies don't claim). Only if no unclaimed system has a planet anywhere are claimed ones tried, with a warning in the log.
+- **`friendHomeworldNeighbours`**: `emptyOnly` (systems with no colonies, near then within 45,000), `emptyFirst` (default, as before: empty, then with colonies, then far), or `allow` (any system, best planet wins, as Nexerelin's own default).
+- **`friendHomeworldExclude`** (default `["ithaca"]`): planets never given, by id or name, for story planets in unclaimed systems or mods' ones.
+- The search log line now counts claimed systems skipped.
+- **Set from the launcher's "Host settings" tab:** a checkbox, a choice of the three system modes and a planet list, saved as you change them to a common file (`multisector_host_settings`). The host's game reads it again each time it picks a homeworld (`MultiSectorConfig.refreshHostSettings`), so changes apply without a restart and survive mod updates. It overrides `multisector.json`, whose values stay the defaults when the tab was never used.
+
+**Not tested in a game yet.** To check: a friend takes the own-faction start; the host's log has "homeworld search (...): ... N claimed" and a planet outside Penelope's Star, Duzahk and Tia-Taxet.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
@@ -1323,7 +1380,7 @@ Kept here so they aren't lost between test rounds:
   - friends sending marines to Nexerelin's ground battles.
 - **Market ownership** (Nexerelin invasions, and any mod that moves markets) isn't shared. A safe ownership change needs Nexerelin's own transfer code. **Player colonies:** first step done in 0.1.16 (section 33: owners, each player's colonies as their own faction on the other games, visiting and trading, the host deciding takeovers, the owner's colony kept in the host's world). 0.1.17 (section 34) carries everything else about a colony (admin, hazard pay, growth, construction, queue, disruption, unrest, conditions, the friend's faction name and flag and hired admins), makes the host's game the only place a player colony can be invaded, and sends raids and bombardments there to the owner. Still to do: trading at another player's colony against the owner's own stock rather than the host's copy; NPC raids from the owner's own game counting alongside the host's (needs the NPC activity item above).
 - **NPC battles a friend joins** keep fighting on the owner's game meanwhile, so both games can wear down the same fleets. Pausing the owner's copy of the battle needs a way to hold its autoresolve.
-- **Joint battle view:** no objectives (so no capture orders), the joiner's ship answers one ping late, and muzzle flashes, armour damage marks and the systems the view can't switch on (teleports, drones, EMP, targeted systems, and all of mods' own system scripts) aren't shown. Showing mods' systems safely would need the leader to stream each system's effect, not just its state.
+- **Joint battle view:** the joiner's ship answers one ping late (no local prediction). Objectives, systems of every kind, armour damage marks, muzzle flashes and fire sounds are shown from section 58 (untested). Hit-driven effects (thorn shots) can differ, since view ships take no damage. Drones and fighters in the view are its own (cosmetic). A mod system that only works for the player's own ship does nothing for a joiner on the leader's game.
 - **Friends' characters in the host's save** (agreed design, not built): every player's character stored inside the host's save at each shared save, dormant unless hosting, so a rewind rewinds everyone and a friend can recover theirs from the host.
 - **Fast-forward from a friend** (`friendsCanFastForward`, off by default) moves the host's fleets and date, not the host's whole simulation; the host's own fast-forward key can't be pressed for them. A friend not holding fast-forward while the host does moves their own fleet at normal speed.
 - **Friends' storage not yet tested (0.1.25):** a friend stores cargo and a ship at a market they paid to open and at an abandoned station, waits 10 s, the host saves; next session (fresh copy, F8) both are back and the host's things aren't there. The friend's log says "applied our progress record (...): ... N storages filled", the host's "kept X's contacts, blueprints and storage".

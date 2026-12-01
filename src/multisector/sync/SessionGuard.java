@@ -203,6 +203,18 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
         return joinedHere && !letGo;
     }
 
+    /**
+     * This world is a friend's copy of the host's: joined (or joining) this load, our character applied to it, or
+     * the character chooser still up on a fresh download. Its saves and loads aren't the world's.
+     */
+    static boolean friendsCopy() {
+        Session.State st = Session.get().getState();
+        if (st == Session.State.HOSTING) return false;
+        return st == Session.State.CONNECTED || st == Session.State.CONNECTING || joinedWorld()
+                || multisector.character.ProfileApplier.appliedFor() != null
+                || multisector.ui.CharacterChooser.isPending();
+    }
+
     /** Holding this world paused until we're back with the host (for the Multiplayer window). */
     public static boolean isWaiting() {
         Session s = Session.get();
@@ -221,7 +233,8 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     public void advance(float amount) {
         Session s = Session.get();
         Session.State st = s.getState();
-        friendAutosave(st == Session.State.CONNECTED);
+        MenuLock.advance(friendsCopy());
+        friendAutosave(friendsCopy());
         if (st == Session.State.IDLE && !joinedHere) sessionWorld = null;
         else if (sessionWorld == null && st != Session.State.IDLE) sessionWorld = Global.getSector().getSeedString();
         if (st == Session.State.CONNECTING || st == Session.State.CONNECTED) {
@@ -337,9 +350,11 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
             sm.set(EPOCH_KEY, epoch);
             sm.set(SAVE_ID_KEY, newEpoch()); // this save's own id: a copy of it is current if the host loads it
             sm.unset(PLAYED_KEY);
-        } else if (s.getState() == Session.State.CONNECTED) {
-            // Our copy moves on from the host's save it came from.
+        } else if (friendsCopy()) {
+            // Our copy moves on from the host's save it came from, connected or not (an offline save of it is
+            // just as old once loaded again).
             Global.getSector().getMemoryWithoutUpdate().set(PLAYED_KEY, true);
+            if (s.getState() != Session.State.CONNECTED) log.info("[MultiSector] a friend's copy saved while not connected: marked as our own copy");
         }
         if (s.getState() == Session.State.HOSTING) {
             JSONArray names = new JSONArray();
@@ -358,9 +373,12 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     }
 
     /**
-     * A friend's game doesn't autosave while connected: its copy isn't the
-     * world, and saves come from the host. The game's own setting is put
-     * back afterwards. (The game reads it fresh at every autosave check.)
+     * A friend's copy of the host's world never autosaves, connected or not:
+     * it isn't the world, and saves come from the host. (Off only while
+     * connected, a friend who dropped out and played on got an autosave of
+     * their own: an old copy to load later.) The game's own setting is put
+     * back once this isn't a friend's copy. (The game reads it fresh at every
+     * autosave check.)
      */
     private static void friendAutosave(boolean connected) {
         com.fs.starfarer.api.SettingsAPI set = Global.getSettings();
@@ -368,7 +386,7 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
             if (connected && autosaveWas == null) {
                 autosaveWas = set.getBoolean(AUTOSAVE);
                 set.setBoolean(AUTOSAVE, false);
-                log.info("[MultiSector] autosave off while connected (the host's saves are the world's)");
+                log.info("[MultiSector] autosave off in a friend's copy (the host's saves are the world's)");
             } else if (!connected && autosaveWas != null) {
                 set.setBoolean(AUTOSAVE, autosaveWas);
                 autosaveWas = null;
@@ -437,12 +455,13 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
             else exportCharacter("leaving");
             boolean saved = false;
             try {
-                if (!exitNoSave) saved = ui.cmdSave();
+                // A friend's copy is never saved (it would be an old copy to load later): only with saveWithHost.
+                if (!exitNoSave && MultiSectorConfig.isSaveWithHost()) saved = ui.cmdSave();
             } catch (RuntimeException e) {
                 log.warn("[MultiSector] save before leaving failed", e);
             }
             log.info("[MultiSector] leaving for the main menu (" + (exitNoSave ? "for a fresh copy" : "the host ended the session")
-                    + "); saved: " + saved);
+                    + "); copy saved: " + saved);
             ui.cmdExitWithoutSaving();
             return;
         }
@@ -517,23 +536,42 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
      */
     private static void blockQuickload(List<InputEventAPI> events) {
         if (events == null) return;
-        if (Session.get().getState() == Session.State.HOSTING) return; // the host's own world: theirs to load
-        if (multisector.character.ProfileApplier.appliedFor() == null) return; // not a friend's copy
+        if (!friendsCopy()) return; // the host's own world, or a game of one's own: theirs to save and load
         for (InputEventAPI e : events) {
             if (e.isConsumed() || !e.isKeyboardEvent()) continue;
             int key = e.getEventValue();
-            if (key == org.lwjgl.input.Keyboard.KEY_F9 && !MultiSectorConfig.isAllowOldCopy()) {
+            if (quickLoadKey == 0) readQuickKeys();
+            if (key == quickLoadKey && !MultiSectorConfig.isAllowOldCopy()) {
                 e.consume(); // down and up both, so the game never sees it
                 if (e.isKeyDownEvent()) {
                     log.info("[MultiSector] quickload blocked: this is a copy of the host's world");
                     Session.get().notice("Quickload is off in the host's world: an older save of your copy would put "
                             + "you behind everyone. " + MultiSectorConfig.getHotkeyName() + " has Get a fresh copy.");
                 }
-            } else if (key == org.lwjgl.input.Keyboard.KEY_F5) {
+            } else if (key == quickSaveKey) {
                 // Quicksave: the host saves the world, not this copy.
                 e.consume();
                 if (e.isKeyDownEvent()) askHostToSave();
             }
+        }
+    }
+
+    private static int quickLoadKey, quickSaveKey;
+
+    /** The game's quickload and quicksave keys as the player has them bound (F9 and F5 by default). */
+    private static void readQuickKeys() {
+        quickLoadKey = quickKey("QUICK_LOAD", org.lwjgl.input.Keyboard.KEY_F9);
+        quickSaveKey = quickKey("QUICK_SAVE", org.lwjgl.input.Keyboard.KEY_F5);
+        log.info("[MultiSector] quickload key " + org.lwjgl.input.Keyboard.getKeyName(quickLoadKey) + ", quicksave key "
+                + org.lwjgl.input.Keyboard.getKeyName(quickSaveKey));
+    }
+
+    private static int quickKey(String control, int fallback) {
+        try {
+            int k = JointCombat.Mirror.keyOf(Global.getSettings().getControlStringForEnumName(control));
+            return k > 0 ? k : fallback;
+        } catch (RuntimeException e) {
+            return fallback;
         }
     }
 

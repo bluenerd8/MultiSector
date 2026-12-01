@@ -70,6 +70,14 @@
 	# copy you'd saved yourself) can only be swapped for a fresh one. True also offers
 	# "Play on in this copy", where the world and your character drift apart from the host's.
 	"allowOldCopy":false,
+	# Joint battle view: mods' ship systems of the simple kinds (stat, engine, shield, reload) are
+	# shown switched on, like the game's own. One that ever crashes the view is remembered and
+	# shown without switching on from then on. False: mods' systems are never switched on in the view.
+	"viewModSystems":true,
+	# Joint battle view: systems that can't simply be switched on (teleports, drones, mine and
+	# drone strikes, mods' targeted ones) are used the game's own way, aimed where the leader's
+	# ship aimed, so their effects show. Also remembered and left off if one ever crashes the view.
+	"viewSystemEffects":true,
 	# Host only: after you load the world, it waits (paused) until everyone who was playing
 	# at your last save has joined. Unpausing stops the wait.
 	"waitForAllPlayers":false,
@@ -122,6 +130,16 @@
 	# topLeft, topRight, bottomLeft or bottomRight
 	"hudCorner":"topRight",
 	# Nudge it if it covers something: pixels right (X) and down (Y). Negative moves left/up.
+	# Host only: where a friend who takes Nexerelin's "Own faction" start gets their homeworld.
+	# Systems a faction claims (Penelope's Star by the Luddic Church, Duzahk and Tia-Taxet by
+	# the Hegemony, or any system with a territorial faction's colony) anger that faction and
+	# bring punitive expeditions. True: never used unless nowhere else will do.
+	"friendHomeworldAvoidClaimed":true,
+	# emptyOnly: only systems with no colonies at all. emptyFirst: those first, then systems
+	# with colonies. allow: any system, best planet wins (Nexerelin's own default).
+	"friendHomeworldNeighbours":"emptyFirst",
+	# Planets never given as a friend's homeworld, by id or name (Ithaca: a Luddic world).
+	"friendHomeworldExclude":["ithaca"],
 	"hudOffsetX":0,
 	"hudOffsetY":0,
 }

@@ -281,7 +281,8 @@ final class JointCombat {
         void welcome(JointBattle.Joiner jn) throws Exception {
             Session s = Session.get();
             s.sendBattleMessage(jn.id, JointBattle.msg("cstart").put("w", engine.getMapWidth())
-                    .put("h", engine.getMapHeight()).toString());
+                    .put("h", engine.getMapHeight()).put("objs", objectiveList()).toString());
+            armorSent.clear(); // the newcomer gets every damaged ship's armour
             for (Map.Entry<ShipAPI, Integer> e : ids.entrySet()) {
                 s.sendBattleMessage(jn.id, cship(e.getKey(), e.getValue(), jn).toString());
             }
@@ -383,6 +384,11 @@ final class JointCombat {
                 guard();
                 players();
                 track(s);
+                if (!JointBattle.joiners().isEmpty()) {
+                    systems(s);
+                    armour(s);
+                    objectives(s);
+                }
                 if (MultiSectorConfig.isJointBattleChecks() && !JointBattle.joiners().isEmpty()) check();
                 JointBattle.tellFight(s, !ended, ready);
                 boolean orderTick = System.nanoTime() - nextOrders >= 0;
@@ -457,6 +463,126 @@ final class JointCombat {
 
         boolean isReady() {
             return ready;
+        }
+
+        // ------------------------------------------------ effects for the joiners' views
+
+        /** Ships whose system was switched on at our last look (to notice each new use). */
+        private final Set<ShipAPI> sysOn = java.util.Collections.newSetFromMap(new IdentityHashMap<ShipAPI, Boolean>());
+        /** The armour we last sent for each ship (a checksum of it). */
+        private final Map<ShipAPI, Integer> armorSent = new IdentityHashMap<ShipAPI, Integer>();
+        private long nextArmor, armorReset, nextObjectives;
+
+        /**
+         * Each time a ship's system is switched on: where it was aimed, so the
+         * view can use the same system the game's own way (teleports land,
+         * drones launch, strikes go off where they did here). Systems the view
+         * switches on directly from the stream ignore it.
+         */
+        private void systems(Session s) throws Exception {
+            for (Map.Entry<ShipAPI, Integer> e : ids.entrySet()) {
+                ShipAPI ship = e.getKey();
+                ShipSystemAPI sys = ship.getSystem();
+                if (sys == null) continue;
+                ShipSystemAPI.SystemState st = sys.getState();
+                boolean on = st == ShipSystemAPI.SystemState.IN || st == ShipSystemAPI.SystemState.ACTIVE;
+                if (!on) {
+                    sysOn.remove(ship);
+                    continue;
+                }
+                if (!sysOn.add(ship)) continue;
+                Vector2f at = systemTarget(ship);
+                ShipAPI target = ship.getShipTarget();
+                Integer tid = target == null ? null : ids.get(target);
+                JSONObject m = JointBattle.msg("csys").put("id", e.getValue()).put("x", at.x).put("y", at.y)
+                        .put("t", tid == null ? 0 : tid);
+                for (JointBattle.Joiner jn : JointBattle.joiners()) s.sendBattleMessage(jn.id, m.toString());
+            }
+        }
+
+        /** Where a ship's system was aimed: the AI's chosen spot, the mouse (a flown ship), its target, or ahead. */
+        private static Vector2f systemTarget(ShipAPI ship) {
+            try {
+                ShipwideAIFlags f = ship.getAIFlags();
+                Object c = f == null ? null : f.getCustom(ShipwideAIFlags.AIFlags.SYSTEM_TARGET_COORDS);
+                if (c instanceof Vector2f) return new Vector2f((Vector2f) c);
+            } catch (RuntimeException ignored) {
+                // the next way
+            }
+            Vector2f mt = ship.getMouseTarget();
+            if (mt != null && (mt.x != 0f || mt.y != 0f)) return new Vector2f(mt);
+            if (ship.getShipTarget() != null) return new Vector2f(ship.getShipTarget().getLocation());
+            double a = Math.toRadians(ship.getFacing());
+            return new Vector2f(ship.getLocation().x + (float) Math.cos(a) * 500f, ship.getLocation().y + (float) Math.sin(a) * 500f);
+        }
+
+        /**
+         * Each ship's armour, once a second when it changed (16 levels per
+         * cell, two cells a byte): the view's ships can't be damaged, so this
+         * is how their damage marks match. Undamaged ships aren't sent, and
+         * everything is sent again every 15 s (a message can be missed).
+         */
+        private void armour(Session s) throws Exception {
+            long now = System.nanoTime();
+            if (now - nextArmor < 0) return;
+            nextArmor = now + 1_000_000_000L;
+            if (now - armorReset >= 0) {
+                armorSent.clear();
+                armorReset = now + 15_000_000_000L;
+            }
+            for (Map.Entry<ShipAPI, Integer> e : ids.entrySet()) {
+                ShipAPI ship = e.getKey();
+                com.fs.starfarer.api.combat.ArmorGridAPI g = ship.getArmorGrid();
+                float[][] grid = g == null ? null : g.getGrid();
+                float max = g == null ? 0f : g.getMaxArmorInCell();
+                if (grid == null || grid.length == 0 || grid[0].length == 0 || max <= 0f) continue;
+                int w = grid.length, h = grid[0].length;
+                if (w * h > 6000) continue;
+                byte[] d = new byte[(w * h + 1) / 2];
+                boolean full = true;
+                int k = 0;
+                for (int x = 0; x < w; x++) {
+                    for (int y = 0; y < h; y++, k++) {
+                        int q = Math.max(0, Math.min(15, Math.round(g.getArmorValue(x, y) / max * 15f)));
+                        if (q < 15) full = false;
+                        d[k >> 1] |= (byte) ((k & 1) == 0 ? q : q << 4);
+                    }
+                }
+                int sig = java.util.Arrays.hashCode(d) * 31 + w;
+                Integer was = armorSent.put(ship, sig);
+                if (was != null && was == sig) continue;
+                if (was == null && full) continue; // untouched: as the view made it
+                JSONObject m = JointBattle.msg("carmor").put("id", e.getValue()).put("w", w).put("h", h)
+                        .put("d", java.util.Base64.getEncoder().encodeToString(d));
+                for (JointBattle.Joiner jn : JointBattle.joiners()) s.sendBattleMessage(jn.id, m.toString());
+            }
+        }
+
+        /** The battle's objectives, for a view to place the same ones. */
+        private org.json.JSONArray objectiveList() throws Exception {
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (com.fs.starfarer.api.combat.BattleObjectiveAPI o : engine.getObjectives()) {
+                a.put(new JSONObject().put("t", o.getType()).put("x", o.getLocation().x).put("y", o.getLocation().y)
+                        .put("imp", o.getImportance() == null ? "" : o.getImportance().name()).put("o", o.getOwner()));
+            }
+            return a;
+        }
+
+        /** Twice a second: who holds each objective, and who is taking it and how far along. */
+        private void objectives(Session s) throws Exception {
+            long now = System.nanoTime();
+            if (now - nextObjectives < 0) return;
+            nextObjectives = now + 500_000_000L;
+            List<com.fs.starfarer.api.combat.BattleObjectiveAPI> all = engine.getObjectives();
+            if (all == null || all.isEmpty()) return;
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (com.fs.starfarer.api.combat.BattleObjectiveAPI o : all) {
+                JSONObject j = new JSONObject().put("x", o.getLocation().x).put("y", o.getLocation().y).put("o", o.getOwner());
+                Capture.read(o, j);
+                a.put(j);
+            }
+            JSONObject m = JointBattle.msg("cobj").put("l", a);
+            for (JointBattle.Joiner jn : JointBattle.joiners()) s.sendBattleMessage(jn.id, m.toString());
         }
 
         /**
@@ -1092,8 +1218,12 @@ final class JointCombat {
                 JSONObject json = spec.getSpecJson();
                 String type = json == null ? "" : json.optString("type", "");
                 String script = spec.getStatsScriptClassName();
-                // A mod's own script can't be checked here, so it isn't run: its ship still moves with the stream.
-                known = (FORCIBLE_SYSTEMS.contains(type) || spec.isPhaseCloak()) && safeScript(script);
+                boolean kind = FORCIBLE_SYSTEMS.contains(type) || spec.isPhaseCloak();
+                // A mod's own script can't be checked beforehand. Of the self-contained kinds it's run
+                // (viewModSystems), unless it once took the game down in the view (ViewSystems' "bad" list).
+                known = kind && (safeScript(script) || (modScript(script) && multisector.ui.MultiSectorConfig.isViewModSystems()
+                        && !ViewSystems.isBad(id)));
+                if (known && modScript(script)) modSystems.add(id);
                 forcible.put(id, known);
                 if (!known) log.info("[MultiSector] battle view shows ship system " + id + " (" + type
                         + (script == null || script.isEmpty() ? "" : ", " + script) + ") without switching it on");
@@ -1102,6 +1232,17 @@ final class JointCombat {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** Mods' systems the view switches on: each is noted the first time (ViewSystems), in case it crashes. */
+    private static final Set<String> modSystems = new HashSet<String>();
+
+    /** A mod's script: not the game's own, and not one of the game's targeted ones (those never run). */
+    private static boolean modScript(String script) {
+        if (script == null || script.isEmpty()) return false;
+        if (script.startsWith("com.fs.starfarer.")) return false;
+        if (TARGETED_SCRIPTS.contains(script.substring(script.lastIndexOf('.') + 1))) return false;
+        return !(script.startsWith("data.shipsystems.scripts.") && VANILLA_DATA_SCRIPTS.contains(script.substring(script.lastIndexOf('.') + 1)));
     }
 
     private static void syncSystem(ShipSystemAPI sys, int state) {
@@ -1115,6 +1256,9 @@ final class JointCombat {
         boolean haveOn = have == ShipSystemAPI.SystemState.IN || have == ShipSystemAPI.SystemState.ACTIVE
                 || have == ShipSystemAPI.SystemState.OUT;
         if (wantOn == haveOn) return; // both running (or both not): let it run its course
+        if (wantOn && sys.getSpecAPI() != null && modSystems.contains(sys.getSpecAPI().getId())) {
+            ViewSystems.switchingOn(sys.getSpecAPI().getId());
+        }
         try {
             sys.forceState(want, 0f);
         } catch (RuntimeException ignored) {
@@ -1311,11 +1455,13 @@ final class JointCombat {
     static final class MirrorCreation implements BattleCreationPlugin {
         private final int leader;
         private final float w, h;
+        private final org.json.JSONArray objectives;
 
-        MirrorCreation(int leader, float w, float h) {
+        MirrorCreation(int leader, float w, float h, org.json.JSONArray objectives) {
             this.leader = leader;
             this.w = w;
             this.h = h;
+            this.objectives = objectives;
         }
 
         public void initBattle(BattleCreationContext context, MissionDefinitionAPI api) {
@@ -1332,6 +1478,19 @@ final class JointCombat {
                 }
             } catch (RuntimeException ignored) {
                 // plain backdrop
+            }
+            // The leader's objectives, where they are there: seen, and ours to order captures of.
+            for (int i = 0; objectives != null && i < objectives.length(); i++) {
+                JSONObject o = objectives.optJSONObject(i);
+                if (o == null || o.optString("t").isEmpty()) continue;
+                try {
+                    float x = (float) o.optDouble("x"), y = (float) o.optDouble("y");
+                    String imp = o.optString("imp", "");
+                    if (imp.isEmpty()) api.addObjective(x, y, o.optString("t"));
+                    else api.addObjective(x, y, o.optString("t"), com.fs.starfarer.api.combat.BattleObjectiveAPI.Importance.valueOf(imp));
+                } catch (RuntimeException e) {
+                    log.info("[MultiSector] battle view: couldn't place objective " + o.optString("t") + ": " + e);
+                }
             }
             api.addPlugin(new Mirror(leader));
         }
@@ -1569,6 +1728,7 @@ final class JointCombat {
                     if (sh.traced < 10 && sh.ship != null && MultiSectorConfig.isJointBattleChecks()) trace(te.getKey(), sh);
                     if (sh.ship != null && sh.player >= 0) mark(sh.ship, sh.player); // every player's ships, ours too
                 }
+                objectives();
                 if (!synced) checkSynced(s, now);
                 if (MultiSectorConfig.isJointBattleChecks()) check(now);
                 if (pilot != null && pilot.ship != null) controls(s, now);
@@ -1682,6 +1842,18 @@ final class JointCombat {
         private void announce(JSONObject j) throws Exception {
             String k = j.optString("k");
             int id = j.optInt("id");
+            if ("cobj".equals(k)) {
+                objectiveState = j.optJSONArray("l");
+                return;
+            }
+            if ("csys".equals(k)) {
+                useSystem(shown.get(id), j);
+                return;
+            }
+            if ("carmor".equals(k)) {
+                armour(shown.get(id), j);
+                return;
+            }
             if ("cgone".equals(k)) {
                 Shown sh = shown.remove(id);
                 if (sh != null && sh.ship != null && !sh.ship.isHulk()) removeCleanly(sh.ship);
@@ -2219,6 +2391,7 @@ final class JointCombat {
             // Systems, phase cloak and venting are set directly, as on the leader's game (commands could be refused here).
             syncSystem(ship.getSystem(), sh.sys);
             syncSystem(ship.getPhaseCloak(), sh.cloak);
+            ViewSystems.tick();
             boolean phased = (sh.flags & F_PHASED) != 0;
             if (ship.isPhased() != phased) ship.setPhased(phased);
             if ((sh.flags & F_VENT) != 0 && !ft.isVenting() && !ft.isOverloaded()) ft.ventFlux();
@@ -2275,6 +2448,7 @@ final class JointCombat {
                 WeaponAPI w = weapons.get(idx);
                 if (w.isBeam()) continue;
                 w.setCurrAngle(shot[1]);
+                flash(ship, w, shot[1]);
                 for (int k = 0; k < Math.min((int) shot[2], 8); k++) {
                     try {
                         Vector2f from = w.getFirePoint(0) != null ? w.getFirePoint(0) : w.getLocation();
@@ -2293,6 +2467,116 @@ final class JointCombat {
             Set<Integer> beaming = new HashSet<Integer>();
             if (fresh) for (int i = 0; i < sh.fireIdx.length; i++) if (sh.fireBeam[i]) beaming.add(sh.fireIdx[i]);
             for (int i = 0; i < weapons.size(); i++) if (!beaming.contains(i)) weapons.get(i).setForceNoFireOneFrame(true);
+        }
+
+        // ------------------------------------------------ effects from the leader's game
+
+        /** Who holds each objective, and the capture in progress, as on the leader's game (latest). */
+        private org.json.JSONArray objectiveState;
+        /** The ship we last used a system on for the leader (our own flown ship's block lets it through). */
+        private ShipAPI systemUsedOn;
+        private long systemUsedAt;
+        private boolean flashWarned;
+
+        /** Every frame: our objectives as the leader's are (our own ships near them would take them otherwise). */
+        private void objectives() {
+            if (objectiveState == null) return;
+            List<com.fs.starfarer.api.combat.BattleObjectiveAPI> ours = engine.getObjectives();
+            if (ours == null || ours.isEmpty()) return;
+            for (int i = 0; i < objectiveState.length(); i++) {
+                JSONObject o = objectiveState.optJSONObject(i);
+                if (o == null) continue;
+                float x = (float) o.optDouble("x"), y = (float) o.optDouble("y");
+                com.fs.starfarer.api.combat.BattleObjectiveAPI best = null;
+                float bestD = 100f * 100f;
+                for (com.fs.starfarer.api.combat.BattleObjectiveAPI b : ours) {
+                    float dx = b.getLocation().x - x, dy = b.getLocation().y - y;
+                    if (dx * dx + dy * dy < bestD) {
+                        bestD = dx * dx + dy * dy;
+                        best = b;
+                    }
+                }
+                if (best == null) continue;
+                int owner = o.optInt("o", best.getOwner());
+                if (best.getOwner() != owner) best.setOwner(owner);
+                Capture.write(best, o);
+            }
+        }
+
+        /**
+         * The leader's ship switched its system on: here it's used the game's
+         * own way, aimed where it was there, for the systems the stream can't
+         * switch on directly (teleports, drones, strikes, mods' own). The
+         * stream still decides where every ship is and what it did.
+         */
+        private void useSystem(Shown sh, JSONObject j) {
+            ShipAPI ship = sh == null ? null : sh.ship;
+            ShipSystemAPI sys = ship == null ? null : ship.getSystem();
+            if (sys == null || ship.isHulk() || !ship.isAlive() || sys.getSpecAPI() == null) return;
+            if (forcible(sys)) return; // switched on from the stream already
+            if (!MultiSectorConfig.isViewSystemEffects()) return;
+            String key = "use:" + sys.getSpecAPI().getId();
+            if (ViewSystems.isBad(key)) return;
+            if (sys.isActive()) return;
+            Vector2f at = new Vector2f((float) j.optDouble("x", ship.getLocation().x), (float) j.optDouble("y", ship.getLocation().y));
+            try {
+                // Aimed as it was there: the AI's spot, the mouse, the target (an empty one is the "src is null" crash).
+                Vector2f mt = ship.getMouseTarget();
+                if (mt != null && ship != engine.getPlayerShip()) mt.set(at);
+                ShipwideAIFlags f = ship.getAIFlags();
+                if (f != null) f.setFlag(ShipwideAIFlags.AIFlags.SYSTEM_TARGET_COORDS, 1f, new Vector2f(at));
+                Shown t = shown.get(j.optInt("t"));
+                if (t != null && t.ship != null && t.ship.isAlive()) ship.setShipTarget(t.ship);
+                // Ready to go here whatever this game made of its charges and cooldown: it went there.
+                if (sys.getCooldownRemaining() > 0f) sys.setCooldownRemaining(0f);
+                if (sys.getMaxAmmo() > 0 && sys.getAmmo() < 1) sys.setAmmo(1);
+                ViewSystems.switchingOn(key);
+                systemUsedOn = ship;
+                systemUsedAt = System.nanoTime();
+                ship.giveCommand(ShipCommand.USE_SYSTEM, new Vector2f(at), 0);
+            } catch (RuntimeException e) {
+                log.info("[MultiSector] battle view couldn't use " + sys.getSpecAPI().getId() + ": " + e);
+            }
+        }
+
+        /** The leader's ship's armour, so its damage shows here (our ships can't be damaged themselves). */
+        private void armour(Shown sh, JSONObject j) {
+            ShipAPI ship = sh == null ? null : sh.ship;
+            com.fs.starfarer.api.combat.ArmorGridAPI g = ship == null ? null : ship.getArmorGrid();
+            float[][] grid = g == null ? null : g.getGrid();
+            int w = j.optInt("w"), h = j.optInt("h");
+            if (grid == null || grid.length != w || w == 0 || grid[0].length != h) return;
+            byte[] d;
+            try {
+                d = java.util.Base64.getDecoder().decode(j.optString("d", ""));
+            } catch (IllegalArgumentException e) {
+                return;
+            }
+            if (d.length < (w * h + 1) / 2) return;
+            float max = g.getMaxArmorInCell();
+            int k = 0;
+            for (int x = 0; x < w; x++) {
+                for (int y = 0; y < h; y++, k++) {
+                    int q = (k & 1) == 0 ? d[k >> 1] & 0x0f : (d[k >> 1] >> 4) & 0x0f;
+                    g.setArmorValue(x, y, q / 15f * max);
+                }
+            }
+        }
+
+        /** A shot shown here: the weapon's muzzle flash and its sound, as when the leader's ship fired it. */
+        private void flash(ShipAPI ship, WeaponAPI w, float angle) {
+            try {
+                Vector2f from = w.getFirePoint(0) != null ? w.getFirePoint(0) : w.getLocation();
+                if (from == null) return;
+                if (w.getSlot() != null) engine.spawnMuzzleFlashOrSmoke(ship, w.getSlot(), w.getSpec(), 0, angle);
+                String sound = w.getSpec() == null ? null : w.getSpec().getFireSoundOne();
+                if (sound != null && !sound.isEmpty()) Global.getSoundPlayer().playSound(sound, 1f, 1f, from, ship.getVelocity());
+            } catch (RuntimeException e) {
+                if (!flashWarned) {
+                    flashWarned = true;
+                    log.info("[MultiSector] battle view: no muzzle flash for " + w.getId() + ": " + e);
+                }
+            }
         }
 
         /** A ship we take the helm of starts with its loadout's autofire groups, as when a player takes one. */
@@ -2322,7 +2606,11 @@ final class JointCombat {
             // they show at once and so we can read them back: movement only lights the engines (the stream
             // overwrites where the ship is). Weapons, shields, systems and venting stay blocked: those happen on
             // the leader's game only.
-            for (ShipCommand c : ShipCommand.values()) if (!LOCAL_COMMANDS.contains(c)) ship.blockCommandForOneFrame(c);
+            boolean using = ship == systemUsedOn && System.nanoTime() - systemUsedAt < 200_000_000L;
+            for (ShipCommand c : ShipCommand.values()) {
+                if (LOCAL_COMMANDS.contains(c) || (using && c == ShipCommand.USE_SYSTEM)) continue;
+                ship.blockCommandForOneFrame(c);
+            }
             if (engine.isUIShowingDialog()) return; // the game's own menus have the keyboard
             boolean rmb = Mouse.isButtonDown(1);
             if (rmb && !wasRmb) toggles[0]++;

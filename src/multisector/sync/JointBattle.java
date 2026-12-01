@@ -736,8 +736,8 @@ public final class JointBattle implements EveryFrameScript {
             cstartSeen = true;
             if (JointCombat.isViewing()) return; // the start again (we asked twice): the view we have is it
             JointCombat.pending.clear();
-            openView((float) j.optDouble("w", 20000), (float) j.optDouble("h", 20000));
-        } else if ("cship".equals(k) || "cgone".equals(k)) {
+            openView((float) j.optDouble("w", 20000), (float) j.optDouble("h", 20000), j.optJSONArray("objs"));
+        } else if ("cship".equals(k) || "cgone".equals(k) || "csys".equals(k) || "carmor".equals(k) || "cobj".equals(k)) {
             if (phase == Phase.IN) JointCombat.pending.add(j); // the view picks them up when it opens
         } else if ("cend".equals(k)) {
             JointCombat.Mirror v = JointCombat.view;
@@ -752,7 +752,7 @@ public final class JointBattle implements EveryFrameScript {
     }
 
     /** The leader's combat is under way and we're in it: open our view of it, from the join dialog. */
-    private static void openView(float w, float h) {
+    private static void openView(float w, float h, org.json.JSONArray objectives) {
         if (!MultiSectorConfig.isJointBattleView()) return;
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
         if (open == null || open.dialog == null || me == null) {
@@ -763,7 +763,7 @@ public final class JointBattle implements EveryFrameScript {
         }
         try {
             JointCombat.viewOpening = System.nanoTime();
-            viewCreation = new JointCombat.MirrorCreation(leader, w, h);
+            viewCreation = new JointCombat.MirrorCreation(leader, w, h, objectives);
             viewDummy = Global.getFactory().createEmptyFleet(Factions.NEUTRAL, leaderName + "'s battle", true);
             open.dialog.startBattle(new BattleCreationContext(me, FleetGoal.ATTACK, viewDummy, FleetGoal.ATTACK));
             say2("Opening the battle view...");

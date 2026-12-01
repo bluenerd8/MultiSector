@@ -30,6 +30,11 @@ public final class MultiSectorConfig {
     private static boolean endWhenHostLeaves = true;
     private static boolean saveWithHost = false;
     private static boolean allowOldCopy = false;
+    private static boolean viewModSystems = true;
+    private static boolean viewSystemEffects = true;
+    private static boolean friendHomeworldAvoidClaimed = true;
+    private static String friendHomeworldNeighbours = "emptyFirst";
+    private static final java.util.Set<String> friendHomeworldExclude = new java.util.HashSet<String>();
     private static boolean waitForAllPlayers = false;
     private static boolean shareSurveys = true;
     private static boolean keepMovingInMenus = true;
@@ -84,6 +89,8 @@ public final class MultiSectorConfig {
             endWhenHostLeaves = json.optBoolean("endWhenHostLeaves", true);
             saveWithHost = json.optBoolean("saveWithHost", false);
             allowOldCopy = json.optBoolean("allowOldCopy", false);
+            viewModSystems = json.optBoolean("viewModSystems", true);
+            viewSystemEffects = json.optBoolean("viewSystemEffects", true);
             waitForAllPlayers = json.optBoolean("waitForAllPlayers", false);
             shareSurveys = json.optBoolean("shareSurveys", true);
             keepMovingInMenus = json.optBoolean("keepMovingInMenus", true);
@@ -115,6 +122,19 @@ public final class MultiSectorConfig {
                 hudCorner = corner;
             } else {
                 log.warn("[MultiSector] hudCorner should be topLeft, topRight, bottomLeft or bottomRight; using topRight");
+            }
+            friendHomeworldAvoidClaimed = json.optBoolean("friendHomeworldAvoidClaimed", true);
+            String nb = json.optString("friendHomeworldNeighbours", "emptyFirst").trim();
+            if (nb.equals("emptyOnly") || nb.equals("emptyFirst") || nb.equals("allow")) {
+                friendHomeworldNeighbours = nb;
+            } else {
+                log.warn("[MultiSector] friendHomeworldNeighbours should be emptyOnly, emptyFirst or allow; using emptyFirst");
+            }
+            friendHomeworldExclude.clear();
+            org.json.JSONArray ex = json.optJSONArray("friendHomeworldExclude");
+            for (int i = 0; ex != null && i < ex.length(); i++) {
+                String id = ex.optString(i, "").trim().toLowerCase(java.util.Locale.ROOT);
+                if (!id.isEmpty()) friendHomeworldExclude.add(id);
             }
             hudOffsetX = (float) json.optDouble("hudOffsetX", 0);
             hudOffsetY = (float) json.optDouble("hudOffsetY", 0);
@@ -172,6 +192,39 @@ public final class MultiSectorConfig {
     public static boolean isSaveWithHost() { return saveWithHost; }
     /** Friends: offer "Play on in this copy" when a copy is behind the host's world (off: only a fresh copy). */
     public static boolean isAllowOldCopy() { return allowOldCopy; }
+    public static boolean isViewModSystems() { return viewModSystems; }
+    public static boolean isViewSystemEffects() { return viewSystemEffects; }
+    /**
+     * The launcher's Host settings tab (a common file) over multisector.json: read again each time it's
+     * needed, so a change there applies at once, game running or not.
+     */
+    public static void refreshHostSettings() {
+        try {
+            String t = Global.getSettings().readTextFileFromCommon(multisector.net.NetConfig.HOST_SETTINGS_FILE);
+            if (t == null || t.trim().isEmpty()) return;
+            JSONObject j = new JSONObject(t);
+            if (j.has("friendHomeworldAvoidClaimed")) friendHomeworldAvoidClaimed = j.optBoolean("friendHomeworldAvoidClaimed", true);
+            String nb = j.optString("friendHomeworldNeighbours", "");
+            if (nb.equals("emptyOnly") || nb.equals("emptyFirst") || nb.equals("allow")) friendHomeworldNeighbours = nb;
+            org.json.JSONArray ex = j.optJSONArray("friendHomeworldExclude");
+            if (ex != null) {
+                friendHomeworldExclude.clear();
+                for (int i = 0; i < ex.length(); i++) {
+                    String id = ex.optString(i, "").trim().toLowerCase(java.util.Locale.ROOT);
+                    if (!id.isEmpty()) friendHomeworldExclude.add(id);
+                }
+            }
+        } catch (Exception e) {
+            Global.getLogger(MultiSectorConfig.class).warn("[MultiSector] the launcher's host settings couldn't be read: " + e);
+        }
+    }
+
+    /** Host: friends' own-faction homeworlds stay out of systems a faction claims (last resort only). */
+    public static boolean isFriendHomeworldAvoidClaimed() { return friendHomeworldAvoidClaimed; }
+    /** Host: "emptyOnly", "emptyFirst" or "allow" (systems with colonies, as Nexerelin's own default). */
+    public static String getFriendHomeworldNeighbours() { return friendHomeworldNeighbours; }
+    /** Host: planets (id or name, lower case) never given to a friend as a homeworld. */
+    public static java.util.Set<String> getFriendHomeworldExclude() { return friendHomeworldExclude; }
     /** Host: after loading, the world waits until everyone who was playing at the last save has joined. */
     public static boolean isWaitForAllPlayers() { return waitForAllPlayers; }
     /** Planet surveys, explored ruins and similar one-off finds are shared by every player. */

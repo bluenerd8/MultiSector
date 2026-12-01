@@ -15,6 +15,7 @@ import com.fs.starfarer.api.impl.campaign.ids.Submarkets;
 import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.api.impl.campaign.submarkets.StoragePlugin;
 import multisector.net.Session;
+import multisector.ui.MultiSectorConfig;
 import org.apache.log4j.Logger;
 import org.json.JSONObject;
 import org.lwjgl.util.vector.Vector2f;
@@ -177,15 +178,37 @@ public final class Homeworld {
             if (r != null) reservedIds.add(r.optString("planet"));
         }
         Vector2f core = coreCenter();
-        PlanetAPI p = pick(reservedIds, core, true, MAX_DISTANCE, MAX_HAZARD, false);
-        if (p == null) p = pick(reservedIds, core, false, MAX_DISTANCE, MAX_HAZARD, false);
-        if (p == null) p = pick(reservedIds, core, false, 45000f, 2.5f, true);
+        MultiSectorConfig.refreshHostSettings(); // the launcher's Host settings tab, as they are now
+        boolean avoidClaimed = MultiSectorConfig.isFriendHomeworldAvoidClaimed();
+        log.info("[MultiSector] friends' homeworld settings: avoid claimed " + avoidClaimed + ", systems "
+                + MultiSectorConfig.getFriendHomeworldNeighbours() + ", never " + MultiSectorConfig.getFriendHomeworldExclude());
+        String nb = MultiSectorConfig.getFriendHomeworldNeighbours();
+        // Unclaimed systems first, through every pass; claimed ones only if nothing else will do.
+        PlanetAPI p = passes(reservedIds, core, nb, !avoidClaimed);
+        if (p == null && avoidClaimed) {
+            log.warn("[MultiSector] no unclaimed system has a homeworld for a friend; trying claimed ones (the claiming"
+                    + " faction may take offence)");
+            p = passes(reservedIds, core, nb, true);
+        }
+        return p;
+    }
+
+    /**
+     * The search passes, strictest first, by the host's friendHomeworldNeighbours: emptyOnly (empty systems,
+     * near then far), emptyFirst (empty, then with colonies, then far), allow (any system, near then far).
+     */
+    private static PlanetAPI passes(java.util.Set<String> reservedIds, Vector2f core, String nb, boolean allowClaimed) {
+        PlanetAPI p = null;
+        if (!"allow".equals(nb)) p = pick(reservedIds, core, true, MAX_DISTANCE, MAX_HAZARD, false, allowClaimed);
+        if (p == null && !"emptyOnly".equals(nb)) p = pick(reservedIds, core, false, MAX_DISTANCE, MAX_HAZARD, false, allowClaimed);
+        if (p == null) p = pick(reservedIds, core, "emptyOnly".equals(nb), 45000f, 2.5f, true, allowClaimed);
         return p;
     }
 
     private static PlanetAPI pick(java.util.Set<String> reservedIds, Vector2f core, boolean noNeighbours, float maxDist,
-                                  float maxHazard, boolean allowUnsafe) {
-        int systems = 0, tagged = 0, neighbours = 0, far = 0, planets = 0, colonised = 0, hazard = 0;
+                                  float maxHazard, boolean allowUnsafe, boolean allowClaimed) {
+        int systems = 0, tagged = 0, neighbours = 0, far = 0, planets = 0, colonised = 0, hazard = 0, claimed = 0;
+        java.util.Set<String> exclude = MultiSectorConfig.getFriendHomeworldExclude();
         PlanetAPI best = null;
         float bestScore = -Float.MAX_VALUE;
         for (StarSystemAPI sys : Global.getSector().getStarSystems()) {
@@ -204,6 +227,10 @@ public final class Homeworld {
                 far++;
                 continue;
             }
+            if (!allowClaimed && claimedBy(sys) != null) {
+                claimed++;
+                continue;
+            }
             for (PlanetAPI p : sys.getPlanets()) {
                 if (p.isStar()) continue;
                 planets++;
@@ -215,6 +242,11 @@ public final class Homeworld {
                 }
                 if (m.getHazardValue() > maxHazard) {
                     hazard++;
+                    continue;
+                }
+                if (exclude.contains(p.getId().toLowerCase(java.util.Locale.ROOT))
+                        || (p.getName() != null && exclude.contains(p.getName().toLowerCase(java.util.Locale.ROOT)))) {
+                    colonised++;
                     continue;
                 }
                 if (m.getMemoryWithoutUpdate().getBoolean("$nex_noColonize") || "ancyra".equals(p.getId())
@@ -230,11 +262,30 @@ public final class Homeworld {
                 }
             }
         }
-        log.info("[MultiSector] homeworld search (" + (noNeighbours ? "no neighbours, " : "") + "within " + (int) maxDist
-                + ", hazard <= " + Math.round(maxHazard * 100) + "%): " + systems + " systems, " + tagged + " hidden/Remnant/"
-                + "unsafe, " + neighbours + " with markets, " + far + " too far; " + planets + " planets, " + colonised
+        log.info("[MultiSector] homeworld search (" + (noNeighbours ? "no neighbours, " : "") + (allowClaimed ? "claimed allowed, " : "")
+                + "within " + (int) maxDist + ", hazard <= " + Math.round(maxHazard * 100) + "%): " + systems + " systems, " + tagged
+                + " hidden/Remnant/unsafe, " + neighbours + " with markets, " + far + " too far, " + claimed + " claimed; "
+                + planets + " planets, " + colonised
                 + " taken or without a market, " + hazard + " too hazardous -> " + (best == null ? "none" : best.getName()));
         return best;
+    }
+
+    /**
+     * The faction that claims a system, as the game decides it (Misc.getClaimingFaction): one named on the
+     * system ($claimingFaction: Penelope's Star, Duzahk, Tia-Taxet), or the strongest territorial faction with a
+     * colony there. Players' own colonies don't claim. Null if nobody does.
+     */
+    private static String claimedBy(StarSystemAPI sys) {
+        try {
+            if (sys.getCenter() != null) {
+                com.fs.starfarer.api.campaign.FactionAPI f = com.fs.starfarer.api.util.Misc.getClaimingFaction(sys.getCenter());
+                return f == null ? null : f.getId();
+            }
+            String id = sys.getMemoryWithoutUpdate().getString(com.fs.starfarer.api.impl.campaign.ids.MemFlags.CLAIMING_FACTION);
+            return id == null || id.isEmpty() ? null : id;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** Systems Nexerelin never puts a homeworld in. */
