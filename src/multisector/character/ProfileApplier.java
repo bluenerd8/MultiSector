@@ -88,6 +88,7 @@ public final class ProfileApplier {
         String msg = new CharacterImporter().apply(export, name);
         setCharacterId(export.optString("characterId", "")); // the same character, wherever it's brought in
         markApplied(downloadId);
+        Stipend.startFrom(export); // our own stipend, if it has time left (the host's was just taken out)
         return msg;
     }
 
@@ -229,6 +230,9 @@ public final class ProfileApplier {
 
         setCharacterId(""); // a new character: its own id
         markApplied(downloadId);
+        // The game starts the Galatia Academy stipend as the tutorial is skipped (not for a Spacer, or a
+        // Nexerelin start, which skips that step). The host's was just taken out of this copy; this one is ours.
+        if (!flags.spacer && !multisector.nex.Nex.enabled()) Stipend.startNew();
         if (flags.homeworld) multisector.sync.Homeworld.want();
         int ships = fd.getMembersListCopy().size();
         Global.getLogger(ProfileApplier.class).info("[MultiSector] new character \"" + n + "\": level " + stats.getLevel()

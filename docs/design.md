@@ -1389,6 +1389,16 @@ Each game rolled its own bases (where, whose, how strong), grew them on its own,
 
 **Not tested in a game yet.** To check: with a friend connected, the friend's log has "bases follow the host's: N built here, M ended here"; on the host, use the console (or wait) for a new base and a bounty on one, and the friend gets the same base in the same place and the same bounty notice; destroying a base built that way on either game ends it on both.
 
+## 63. Fix: a new vanilla character got no starting skill point or stipend
+
+The game's new-game flow gives the starting skill point in its last step, when the tutorial is skipped (`ngcSkip`; the Spacer start and extended mode give it in their own last steps). The join dialog (`StartOptionsDialog`) stops before that step, since difficulty and tutorial are about making a new world, so a joining player's new vanilla character started at level 1 with no point. It now adds that point when it stops at the tutorial or difficulty choice and the game's flow isn't already done. Nexerelin's flow gives the point at its rank step, earlier, so it was never affected. Characters already made this way keep their missing point.
+
+The same skipped step starts the Galatia Academy stipend (15,000 a month for about three years; not for the Spacer start). A friend's copy also takes the host's own stipend out (`HostLeftovers`), and keeps nothing between sessions. Now:
+- a new vanilla character gets its own stipend (`Stipend`, a `GalatianAcademyStipend` that pays exactly as the game's);
+- the character file carries its days left (`gaStipendDaysLeft`), and bringing the character in starts it again on the copy, after the host's is taken out;
+- Nexerelin's starts never had one, so they don't get one.
+Not handled: the Spacer start's debt (`SpacerObligation`) isn't given to a new Spacer character; characters made before this have no stipend.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

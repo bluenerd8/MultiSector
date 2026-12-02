@@ -229,7 +229,16 @@ public class StartOptionsDialog extends RuleBasedInteractionDialogPluginImpl {
         }
         boolean end = data.isDone();
         for (String id : END_OPTIONS) end |= options.hasOption(id);
-        if (end) finish(dialog);
+        if (!end) return;
+        // The game's own flow gives the starting skill point in its last step, as the tutorial is skipped
+        // (ngcSkip; the Spacer start and extended mode do it in theirs, and are done by then). We stop just before
+        // that step, so give it here: a joining player never plays the tutorial. Nexerelin's flow gives it earlier.
+        if (!data.isDone() && (options.hasOption("ngcSkip") || options.hasOption("ngcTutorial")
+                || options.hasOption("ngcNormal") || options.hasOption("ngcEasy"))) {
+            data.getPerson().getStats().addPoints(1);
+            log.info("[MultiSector] new character: the starting skill point (given as the tutorial is skipped)");
+        }
+        finish(dialog);
     }
 
     private void finish(InteractionDialogAPI dialog) {

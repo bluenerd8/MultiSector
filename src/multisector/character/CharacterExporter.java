@@ -72,6 +72,8 @@ public final class CharacterExporter {
         JSONObject ch = person(player, Global.getSector().getPlayerStats());
         root.put("character", ch);
         root.put("credits", (long) fleet.getCargo().getCredits().get());
+        float stipend = Stipend.current();
+        if (stipend > 0f) root.put(Stipend.KEY, stipend); // our Galatia Academy stipend's days left
 
         // Officers first, so ships can point at them by index.
         List<OfficerDataAPI> officers = fleet.getFleetData().getOfficersCopy();
