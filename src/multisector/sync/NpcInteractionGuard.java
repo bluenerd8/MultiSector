@@ -71,6 +71,14 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             return pick(join != null ? join : new PlayerChoice(id));
         }
         if (!s.isActive()) return null;
+        int fighting = BattleView.leaderOf(fleet.getBattle());
+        if (fighting >= 0) {
+            // In another player's battle, shown here: never the game's own "join the battle" (it would fight our copies).
+            if (fighting == s.getMyId() || !s.isPlayerHere(fighting)) {
+                return pick(new Note("This fleet is in a battle. Try again once it's over."));
+            }
+            return pick(new Busy(fighting, s.playerName(fighting), fleet.getName()));
+        }
         String missionOf = MissionTargets.missionOf(fleet);
         if (missionOf != null) {
             // Another player's mission target, sent by their game: theirs to deal with; join them if they're fighting it.
@@ -110,6 +118,18 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
         BattleCreationPlugin view = JointBattle.viewFor(opponent);
         if (view != null) return new PluginPick<BattleCreationPlugin>(view, PickPriority.HIGHEST);
         return null;
+    }
+
+    /**
+     * Another player's battle shown on our map ({@link BattleView}): the game would settle it itself every so
+     * often (ships lost, fleets beaten). With no resolver at all it skips that, and the battle just goes on,
+     * drawing its fleets in and flashing, until the real one is over.
+     */
+    @Override
+    public PluginPick<com.fs.starfarer.api.campaign.BattleAutoresolverPlugin> pickBattleAutoresolverPlugin(
+            com.fs.starfarer.api.campaign.BattleAPI battle) {
+        if (!BattleView.isView(battle)) return null;
+        return new PluginPick<com.fs.starfarer.api.campaign.BattleAutoresolverPlugin>(null, PickPriority.HIGHEST);
     }
 
     /** Nexerelin replaces the game's fleet dialog with its own (invasions, diplomacy, its battle rules). */

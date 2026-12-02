@@ -1399,6 +1399,30 @@ The same skipped step starts the Galatia Academy stipend (15,000 a month for abo
 - Nexerelin's starts never had one, so they don't get one.
 Not handled: the Spacer start's debt (`SpacerObligation`) isn't given to a new Spacer character; characters made before this have no stipend.
 
+## 64. Fix: fleets stuck as "<name> is already dealing with this fleet"
+
+Reported: players couldn't fight in a system where someone else was or had been fighting; the game said another player was already dealing with the fleet. Two causes, both fixed. First, a leaked hold: The owner of a system's world (`FleetLocks`) holds a fleet for the player who asked for it, and lets go when their release or result comes, or after 20 minutes. If that never came (the player left or lost their connection, or their dialog ended some other way), the fleet stayed held, frozen in place, and everyone else asking for it was told the holder was dealing with it.
+
+- **A hold ends by itself** when its holder has left the session, or has been back on the map for 15 s (they're done with it, whether or not their release arrived). The log says "letting go of <fleet>: <player> has left / is back on the map".
+- **Only a battle still going counts:** a fleet whose battle is over is no longer refused as "in a battle".
+- **Every refusal is logged on the owner's game** with its reason ("<player> asked for <fleet>: X holds it / we're talking to it / it's in our battle / it's in a battle between NPC fleets"), so a report can be traced.
+- **The main cause: the whole system joined the owner's battle.** The owner's game keeps the system's NPC fleets moving while its player is in a dialog or fight (`keepWorldMoving`; also the fast-forward boost). The game itself never allows that: everything stops while its player is busy. So, over a long fight, every fleet whose AI wanted in flew over and joined the owner's battle, and each one was then refused to everyone else as "in our battle", with the owner's name. Now a fleet we move ourselves is taken straight back out of a battle our player is in (`advanceOutsideOurBattle`; logged once per fleet: "kept <fleet> out of our battle"). Only the fleets in the fight when it started take part, and everything else in the system stays free to fight.
+- Still as before: when the fight starts, the game pulls in fleets within 500 of it (its normal rule for a player's encounter). Those are refused with the owner's name and a "Join their battle" option.
+
+## 65. Other players' battles shown on the map (`BattleView`)
+
+Asked for: when a player fights, everyone else in the system should see it as the game shows a battle between NPC fleets. The fleets in it are drawn together, flashes go off over them, and nothing dwindles while it's shown: what the battle did comes only once it's over. No other NPC fleet joins it meanwhile (the game doesn't let any join a player's battle either).
+
+- **What's in it.** The leader's "fight" message (every 2 s, `JointBattle.tellFight`) now lists each side of their battle: `{"p": player}` for their own fleet, `{"o": owner, "h": handle}` for an NPC fleet of the world shown there (`NpcSync.ownerHandleOf`). Fleets the other games can't know are left out: stations, other mods' fleets with no handle, other players' mission targets and Nexerelin war fleets. The players fighting with the leader (`with`) go on the leader's side.
+- **When.** Once the leader is really fighting (a "fight" message with `live`, from combat), until their "fightover" or 7 s without word. Talking to a fleet shows nothing.
+- **How.** Each watcher's game makes a real battle (`createBattle`, then `join` by side) with its own fleets for those: the leader's puppet, its copy of the owner's fleets (or, on the owner's game, the real ones), and the joiners' puppets. The game then does what it does for any battle: it draws the fleets in, flashes over them and shows them as "engaged in battle". Fleets in it aren't moved by our sync meanwhile (`NpcSync.follow`, and `FleetLocks.freeze` keeps the hold where it ends up); afterwards they go back to the owner's positions.
+- **Nothing is decided here.** The game settles a battle between NPC fleets every so often (`Battle.doAutoresolveRound`, which asks the campaign plugins for an autoresolver). For a shown battle `NpcInteractionGuard.pickBattleAutoresolverPlugin` answers with no plugin at `HIGHEST`, so the round is skipped: no ships lost, no winner, no "battle occurred" reports. The leader's result arrives the usual way (`FleetLocks` result to the owner; the players' own fleets).
+- **Nobody joins mid-battle.** Every frame, a fleet in a shown battle that we didn't put there is taken back out ("kept <fleet> out of <player>'s battle", once each). A fleet the leader's battle no longer has leaves it.
+- **Clicking a fleet in it** gives "<leader> is dealing with <fleet> right now" with "Join their battle", never the game's own "join the ongoing battle" (that would fight our copies). Asking the owner for one gets the same answer (`FleetLocks`, "it's in <leader>'s battle").
+- **Ending it:** `finish(NO_JOIN, false)`, so everyone just leaves: no winner, no "recently defeated", no stand-down orders. Taken down before every save (`NpcSync.releaseForSave`) and when the session ends; put back on the next frame if the fight is still on.
+- Older versions send no sides, so they show nothing (everyone runs the same version anyway).
+- **Known gap, not new:** when a friend starts a fight against the owner's fleet, the game also pulls in other fleets within 500 of it on the friend's game. Only the fleet they clicked is held and reported to the owner, so ships those extra fleets lose aren't taken off on the owner's game. They are shown in the battle here.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

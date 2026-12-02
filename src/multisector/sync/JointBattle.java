@@ -118,6 +118,11 @@ public final class JointBattle implements EveryFrameScript {
             log.warn("[MultiSector] joint battle (leader) failed this frame", e);
         }
         joinerFrame(s);
+        try {
+            BattleView.frame(s);
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't show another player's battle", e);
+        }
     }
 
     // ================================================================ messages
@@ -267,7 +272,7 @@ public final class JointBattle implements EveryFrameScript {
             JSONArray with = new JSONArray();
             for (Joiner jn : joiners.values()) with.put(jn.id);
             text = msg("fight").put("live", live).put("ready", live && ready).put("enemy", enemyName())
-                    .put("with", with).toString();
+                    .put("with", with).put("sides", sides()).toString();
         } catch (Exception e) {
             return;
         }
@@ -287,6 +292,35 @@ public final class JointBattle implements EveryFrameScript {
         String text = msg("fightover").toString();
         for (Integer id : told) if (s.isPlayerHere(id)) s.sendBattleMessage(id, text);
         told.clear();
+    }
+
+    /**
+     * Who's in our battle, side by side, as the other games know them: {"p": player} for a player's fleet, or
+     * {"o": owner, "h": handle} for an NPC fleet of the world shown here. Fleets they can't know are left out.
+     * Their games show the battle on their map with these ({@link BattleView}).
+     */
+    private static JSONArray sides() throws Exception {
+        JSONArray out = new JSONArray();
+        BattleAPI b = battle;
+        if (b == null) {
+            CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+            b = me == null ? null : me.getBattle();
+        }
+        if (b == null || b.isDone()) return out;
+        int myId = Session.get().getMyId();
+        for (int side = 1; side <= 2; side++) {
+            JSONArray list = new JSONArray();
+            for (CampaignFleetAPI f : side == 1 ? b.getSideOne() : b.getSideTwo()) {
+                if (f.isPlayerFleet()) {
+                    list.put(new JSONObject().put("p", myId));
+                    continue;
+                }
+                int[] oh = NpcSync.ownerHandleOf(f);
+                if (oh != null) list.put(new JSONObject().put("o", oh[0]).put("h", oh[1]));
+            }
+            out.put(list);
+        }
+        return out;
     }
 
     private static String enemyName() {
@@ -589,6 +623,10 @@ public final class JointBattle implements EveryFrameScript {
         long heard;
         /** Players fighting in it with them. */
         Set<Integer> with = new HashSet<Integer>();
+        /** Who's on each side ({@link #sides}), or null from an older version. */
+        JSONArray sides;
+        /** The battle number that's been fought (in combat) at least once; 0 if none yet. */
+        int foughtB;
     }
 
     /** Battles other players are in right now, by player. */
@@ -619,6 +657,11 @@ public final class JointBattle implements EveryFrameScript {
     private static JointCombat.MirrorCreation viewCreation;
 
     /** The battle this player is in, if we've heard about it lately. */
+    /** The players we've heard are in a battle (some may be stale: check with {@link #fightOf}). */
+    static Set<Integer> fightLeaders() {
+        return new HashSet<Integer>(fights.keySet());
+    }
+
     static Fight fightOf(int player) {
         Fight f = fights.get(player);
         if (f == null || System.nanoTime() - f.heard > FIGHT_STALE_NANOS) return null;
@@ -685,6 +728,8 @@ public final class JointBattle implements EveryFrameScript {
             f.with.clear();
             JSONArray with = j.optJSONArray("with");
             for (int i = 0; with != null && i < with.length(); i++) f.with.add(with.optInt(i));
+            f.sides = j.optJSONArray("sides");
+            if (f.live) f.foughtB = b;
             f.heard = System.nanoTime();
             if (m.from == leader && (phase == Phase.ASKED || phase == Phase.JOINING)) joinBattle = b;
             // The leader's battle goes on: while we wait to be let in, or while they count us in it, that's word
@@ -953,6 +998,7 @@ public final class JointBattle implements EveryFrameScript {
     }
 
     private static void reset() {
+        BattleView.releaseAll();
         forget();
     }
 
@@ -973,6 +1019,7 @@ public final class JointBattle implements EveryFrameScript {
         told.clear();
         queued.clear();
         fights.clear();
+        BattleView.forget();
         battle = null;
         battleId = 0;
         inCombat = false;

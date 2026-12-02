@@ -7,6 +7,7 @@ import com.fs.starfarer.api.campaign.FleetDataAPI;
 import com.fs.starfarer.api.characters.PersonAPI;
 import com.fs.starfarer.api.fleet.FleetMemberAPI;
 import multisector.character.ShipJson;
+import multisector.net.FleetState;
 import multisector.net.Session;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -51,6 +52,8 @@ public final class FleetLocks {
     public static final String CLAIMED_BY = "$multisector_claimedBy";
     /** A hold is dropped after this long, in case a follower's game never reports back. */
     private static final long MAX_HOLD_NANOS = 20L * 60L * 1_000_000_000L;
+    /** A holder back on the map this long is done with the fleet, whether or not their release reached us. */
+    private static final long BACK_ON_MAP_NANOS = 15_000_000_000L;
     /** Follower: wait this long for the owner's update before showing a stand-in again. */
     private static final long AWAIT_NANOS = 5_000_000_000L;
 
@@ -129,6 +132,8 @@ public final class FleetLocks {
         final String name;
         final CampaignFleetAPI fleet;
         final long since;
+        /** Since when its holder has been back on the map (nanoTime), or 0 while they're in a dialog or battle. */
+        long onMapSince;
         Boolean oldAi;
         String oldText;
         boolean applied;
@@ -151,8 +156,15 @@ public final class FleetLocks {
         long now = System.nanoTime();
         for (Iterator<Map.Entry<Integer, Hold>> it = holds.entrySet().iterator(); it.hasNext(); ) {
             Hold h = it.next().getValue();
+            String why = h.fleet.getContainingLocation() == null ? null : letGo(h, now);
             if (h.fleet.getContainingLocation() == null) {
                 it.remove(); // gone some other way
+            } else if (why != null) {
+                // Its release never came (they left, or their dialog ended some other way): the fleet was held for
+                // up to 20 minutes, and everyone else trying it heard "<name> is already dealing with this fleet".
+                log.info("[MultiSector] letting go of " + h.fleet.getName() + ": " + h.name + " " + why);
+                unfreeze(h);
+                it.remove();
             } else if (now - h.since > MAX_HOLD_NANOS) {
                 log.info("[MultiSector] " + h.name + " held " + h.fleet.getName() + " too long; letting go");
                 unfreeze(h);
@@ -161,6 +173,22 @@ public final class FleetLocks {
                 freeze(h);
             }
         }
+    }
+
+    /** Why a hold is over though no release came, or null if it isn't. */
+    private static String letGo(Hold h, long now) {
+        Session s = Session.get();
+        if (!s.isPlayerHere(h.playerId)) {
+            return "has left";
+        }
+        FleetState.Received r = s.getRemoteFleets().get(h.playerId);
+        boolean onMap = r != null && r.state != null && r.state.activity == FleetState.ON_MAP;
+        if (!onMap) {
+            h.onMapSince = 0;
+            return null;
+        }
+        if (h.onMapSince == 0) h.onMapSince = now;
+        return now - h.onMapSince > BACK_ON_MAP_NANOS ? "is back on the map (done with it)" : null;
     }
 
     private static void ownerEvent(Session s, Session.PlayerMessage m, String k, JSONObject j,
@@ -179,12 +207,22 @@ public final class FleetLocks {
                         .put("holderId", fighting ? s.getMyId() : -1).put("mission", myName);
                 s.sendLockMessage(m.from, j2.toString());
             } else if (cur != null && cur.playerId != m.from) {
+                log.info("[MultiSector] " + m.fromName + " asked for " + f.getName() + ": " + cur.name + " holds it");
                 reply(s, m.from, handle, false, cur.name, cur.playerId, null);
+            } else if (BattleView.leaderOf(f.getBattle()) >= 0) {
+                // In another player's battle, shown on our map: it's theirs until it's over. Join them if you like.
+                int leader = BattleView.leaderOf(f.getBattle());
+                String name = s.playerName(leader);
+                log.info("[MultiSector] " + m.fromName + " asked for " + f.getName() + ": it's in " + name + "'s battle");
+                reply(s, m.from, handle, false, name, leader == m.from ? -1 : leader, null);
             } else if (f == NpcSync.dialogTarget()) {
+                log.info("[MultiSector] " + m.fromName + " asked for " + f.getName() + ": we're talking to it");
                 reply(s, m.from, handle, false, myName, s.getMyId(), null);
-            } else if (f.getBattle() != null) {
+            } else if (f.getBattle() != null && !f.getBattle().isDone()) {
                 CampaignFleetAPI me = Global.getSector().getPlayerFleet();
                 boolean mine = me != null && f.getBattle() == me.getBattle();
+                log.info("[MultiSector] " + m.fromName + " asked for " + f.getName() + ": it's in "
+                        + (mine ? "our battle" : "a battle between NPC fleets"));
                 JSONArray whole = mine ? null : claimBattle(m, f.getBattle(), byHandle);
                 if (whole != null) {
                     JSONObject j2 = msg("reply", handle).put("ok", true).put("holder", "").put("holderId", -1)
@@ -278,7 +316,11 @@ public final class FleetLocks {
         // since some fleets' own scripts set this text too.
         String text = statusFor(h.name);
         if (f.getAI() != null && !text.equals(f.getAI().getActionTextOverride())) f.getAI().setActionTextOverride(text);
-        if (f.getOrbit() == null) {
+        if (BattleView.isShown(f)) {
+            // In the holder's battle as shown here: the battle draws it in, as the game does. It's held where it ends up.
+            h.x = f.getLocation().x;
+            h.y = f.getLocation().y;
+        } else if (f.getOrbit() == null) {
             f.setLocation(h.x, h.y);
             f.getVelocity().set(0f, 0f);
         }

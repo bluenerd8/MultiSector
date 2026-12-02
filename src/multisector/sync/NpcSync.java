@@ -226,6 +226,7 @@ public class NpcSync implements EveryFrameScript {
         WarFleets.releaseForSave(); // nor the host's war fleets, and no route stays forced
         PlayerAggro.stopAll(); // no fleet saved mid-chase with its AI off
         s.stopWorldMoving(); // our own fleet must not be saved as "ignored by other fleets"
+        BattleView.releaseAll(); // other players' battles shown here are never saved
         FleetLocks.beforeSave();
     }
 
@@ -245,6 +246,32 @@ public class NpcSync implements EveryFrameScript {
             if (e.getValue().fleet == f) return e.getKey();
         }
         return -1;
+    }
+
+    /**
+     * How every game here knows this NPC fleet: {owner, handle}. Ours if we publish this place, the owner's if
+     * it's one of the fleets we show for them; null for anything else.
+     */
+    static int[] ownerHandleOf(CampaignFleetAPI f) {
+        NpcSync s = current;
+        if (s == null || f == null) return null;
+        if (s.pubLoc != null && !s.pubLoc.isEmpty()) {
+            Integer h = s.handles.get(f.getId());
+            if (h != null && s.byHandle.get(h) == f) return new int[]{Session.get().getMyId(), h};
+        }
+        int h = handleOf(f);
+        int owner = followedOwner();
+        return h >= 0 && owner >= 0 ? new int[]{owner, h} : null;
+    }
+
+    /** Our fleet for that owner's handle: our own if we're the owner, else our copy of theirs. Null if none here. */
+    static CampaignFleetAPI fleetFor(int owner, int handle) {
+        NpcSync s = current;
+        if (s == null) return null;
+        if (owner == Session.get().getMyId()) {
+            return s.pubLoc == null || s.pubLoc.isEmpty() ? null : s.byHandle.get(handle);
+        }
+        return owner == followedOwner() ? fleetOfHandle(handle) : null;
     }
 
     /** Follower: whose world we're showing, or -1. */
@@ -524,7 +551,7 @@ public class NpcSync implements EveryFrameScript {
             if (!isNpc(f) || f == talkingTo || f.getBattle() != null || FleetLocks.isHeld(f)) continue;
             if (hyper && dist(f.getLocation(), me.getLocation()) > PUB_RADIUS) continue;
             try {
-                for (float left = step; left > 0f; left -= MAX_STEP_SECONDS) f.advance(Math.min(left, MAX_STEP_SECONDS));
+                advanceOutsideOurBattle(f, step, me.getBattle());
             } catch (RuntimeException e) {
                 if (++failures == MAX_FAILURES) {
                     log.warn("[MultiSector] stopped moving fleets during this dialog after repeated errors", e);
@@ -537,6 +564,7 @@ public class NpcSync implements EveryFrameScript {
     private void stopWorldMoving() {
         lastRunNanos = 0;
         failures = 0;
+        keptOut.clear();
         if (setIgnoredFlag) {
             CampaignFleetAPI me = Global.getSector().getPlayerFleet();
             if (me != null) me.getMemoryWithoutUpdate().unset(MemFlags.FLEET_IGNORED_BY_OTHER_FLEETS);
@@ -581,7 +609,7 @@ public class NpcSync implements EveryFrameScript {
             if (f.getBattle() != null || FleetLocks.isHeld(f)) continue;
             if (!mine && hyper && dist(f.getLocation(), me.getLocation()) > PUB_RADIUS) continue;
             try {
-                for (float left = seconds; left > 0f; left -= MAX_STEP_SECONDS) f.advance(Math.min(left, MAX_STEP_SECONDS));
+                advanceOutsideOurBattle(f, seconds, me.getBattle());
             } catch (RuntimeException e) {
                 if (++boostFailures == MAX_FAILURES) {
                     Global.getLogger(NpcSync.class).warn("[MultiSector] stopped speeding up fleets for a friend's fast-forward after repeated errors", e);
@@ -589,6 +617,32 @@ public class NpcSync implements EveryFrameScript {
             }
         }
     }
+
+    /**
+     * Moves one NPC fleet ourselves, in small steps, without letting it join a battle our player is in. The game
+     * normally can't let that happen: it stops everything while we're in a dialog or a fight. But we keep the
+     * system moving meanwhile, so every fleet whose AI wanted in would fly over and join, one after another, and the
+     * whole system ended up "in our battle" (everyone else trying one heard "<name> is already dealing with this
+     * fleet"). Only the fleets that were in it when it started take part.
+     */
+    private static void advanceOutsideOurBattle(CampaignFleetAPI f, float seconds,
+                                                com.fs.starfarer.api.campaign.BattleAPI ours) {
+        for (float left = seconds; left > 0f; left -= MAX_STEP_SECONDS) {
+            f.advance(Math.min(left, MAX_STEP_SECONDS));
+            com.fs.starfarer.api.campaign.BattleAPI b = f.getBattle();
+            if (b == null) continue;
+            if (b == ours) {
+                b.leave(f, false);
+                if (keptOut.add(f.getId())) {
+                    Global.getLogger(NpcSync.class).info("[MultiSector] kept " + f.getName() + " out of our battle");
+                }
+            }
+            return; // in a battle (now or until a moment ago): its movement waits, as the game's would
+        }
+    }
+
+    /** Fleets we've kept out of our battle (logged once each). */
+    private static final Set<String> keptOut = new HashSet<String>();
 
     private static boolean isNpc(CampaignFleetAPI f) {
         if (f.isPlayerFleet() || f.isStationMode()) return false;
@@ -668,7 +722,9 @@ public class NpcSync implements EveryFrameScript {
                 readSeen(d, info);
                 d.seenHash = info.extra.hashCode();
             }
-            follow(d.fleet, st, speed, now, frameDt);
+            // In another player's battle shown here (BattleView): the battle moves it, as the game moves fleets in a
+            // battle. The owner's copy moves the same way on their game, and we go back to theirs once it's over.
+            if (!BattleView.isShown(d.fleet)) follow(d.fleet, st, speed, now, frameDt);
             matchSeen(d);
             showStatus(d, info);
             ours.add(d.fleet);

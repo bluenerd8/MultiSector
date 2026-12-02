@@ -191,7 +191,7 @@ public final class PuppetManager {
     /** Puts the puppet's ships back exactly as its player has them, if this game changed anything. */
     private static void enforce(Puppet p, FleetState s) {
         CampaignFleetAPI f = p.fleet;
-        if (f.getBattle() != null) {
+        if (f.getBattle() != null && !BattleView.isShown(f)) {
             // A player's stand-in is never in a battle here: their ships join only through JointBattle.
             try {
                 f.getBattle().leave(f, false);
