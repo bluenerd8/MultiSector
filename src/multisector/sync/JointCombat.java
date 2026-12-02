@@ -284,6 +284,7 @@ final class JointCombat {
                     .put("h", engine.getMapHeight()).put("objs", objectiveList()).toString());
             armorSent.clear(); // the newcomer gets every damaged ship's armour
             for (Map.Entry<ShipAPI, Integer> e : ids.entrySet()) {
+                if (e.getKey().getParentStation() != null) continue; // a module: announced with its station
                 s.sendBattleMessage(jn.id, cship(e.getKey(), e.getValue(), jn).toString());
             }
             jn.joinedAt = System.nanoTime();
@@ -440,13 +441,24 @@ final class JointCombat {
         private void track(Session s) throws Exception {
             Set<ShipAPI> seen = java.util.Collections.newSetFromMap(new IdentityHashMap<ShipAPI, Boolean>());
             for (ShipAPI ship : engine.getShips()) {
-                if (ship.isFighter() || ship.getParentStation() != null || ship.getFleetMember() == null) continue;
+                if (ship.isFighter()) continue;
+                if (ship.getParentStation() != null) {
+                    seen.add(ship); // a station's module: streamed under its own id, announced with its station
+                    continue;
+                }
+                if (ship.getFleetMember() == null) continue;
                 if (ship.isShuttlePod()) continue; // a command shuttle: not a ship of the battle
                 seen.add(ship);
                 if (ids.containsKey(ship)) continue;
                 int id = nextId++;
                 ids.put(ship, id);
                 byId.put(id, ship);
+                for (ShipAPI module : ship.getChildModulesCopy()) {
+                    if (module == null || ids.containsKey(module)) continue;
+                    int mid = nextId++;
+                    ids.put(module, mid);
+                    byId.put(mid, module);
+                }
                 for (JointBattle.Joiner jn : JointBattle.joiners()) {
                     s.sendBattleMessage(jn.id, cship(ship, id, jn).toString());
                 }
@@ -721,15 +733,27 @@ final class JointCombat {
             Session s = Session.get();
             for (int i = 0; i < want.length() && i < 60; i++) {
                 ShipAPI ship = byId.get(want.optInt(i));
-                if (ship != null) s.sendBattleMessage(jn.id, cship(ship, want.optInt(i), jn).toString());
+                if (ship != null && ship.getParentStation() != null) ship = ship.getParentStation(); // a module: its station
+                Integer id = ship == null ? null : ids.get(ship);
+                if (id != null) s.sendBattleMessage(jn.id, cship(ship, id, jn).toString());
             }
         }
 
-        /** A ship, announced to a joiner: its exact loadout, side, and whether it's theirs. */
-        private static JSONObject cship(ShipAPI ship, int id, JointBattle.Joiner jn) throws Exception {
+        /**
+         * A ship, announced to a joiner: its exact loadout (a station's modules' too), side, and whether it's
+         * theirs. A station's modules come with it: their ids here and which slot each sits in, so the view can
+         * stream them like ships (hull, fire, wrecking).
+         */
+        private JSONObject cship(ShipAPI ship, int id, JointBattle.Joiner jn) throws Exception {
             FleetMemberAPI m = ship.getFleetMember();
             String owner = jn.toOwner.get(m.getId());
-            return JointBattle.msg("cship").put("id", id).put("owner", ship.getOwner())
+            org.json.JSONArray modules = new org.json.JSONArray();
+            for (ShipAPI module : ship.getChildModulesCopy()) {
+                Integer mid = module == null ? null : ids.get(module);
+                if (mid == null || module.getStationSlot() == null) continue;
+                modules.put(new JSONObject().put("id", mid).put("slot", module.getStationSlot().getId()));
+            }
+            return JointBattle.msg("cship").put("id", id).put("owner", ship.getOwner()).put("modules", modules)
                     .put("ally", ship.isAlly()).put("ship", ShipJson.ship(m)).put("name", m.getShipName())
                     .put("player", ownerPlayer(ship))
                     .put("mine", owner != null).put("pilot", m.getId().equals(jn.pilotPuppetId))
@@ -1503,6 +1527,10 @@ final class JointCombat {
     private static final class Shown {
         ShipAPI ship;
         boolean pilot;
+        /** A station's module: the station carries it; only its state comes from the stream. */
+        boolean module;
+        /** Its modules the leader named that aren't on our station yet (they appear with it, usually at once). */
+        org.json.JSONArray modulesDue;
         /** The player it belongs to, or -1. */
         int player = -1;
         /** What the leader announced: side, ally. */
@@ -1722,6 +1750,7 @@ final class JointCombat {
                 keepIdle(now);
                 sendOrders(s, now);
                 int me = s.getMyId();
+                for (Shown sh : new ArrayList<Shown>(shown.values())) if (sh.modulesDue != null) modules(sh);
                 for (Map.Entry<Integer, Shown> te : shown.entrySet()) {
                     Shown sh = te.getValue();
                     apply(sh, now);
@@ -1856,11 +1885,19 @@ final class JointCombat {
             }
             if ("cgone".equals(k)) {
                 Shown sh = shown.remove(id);
+                if (sh != null && sh.module) return; // the station carries (or lost) it
                 if (sh != null && sh.ship != null && !sh.ship.isHulk()) removeCleanly(sh.ship);
                 if (sh == pilot) pilot = null;
                 return;
             }
-            if (shown.containsKey(id)) return;
+            if (shown.containsKey(id)) {
+                Shown known = shown.get(id);
+                if (j.optJSONArray("modules") != null && j.optJSONArray("modules").length() > 0) {
+                    known.modulesDue = j.optJSONArray("modules");
+                    modules(known);
+                }
+                return;
+            }
             int side = j.optInt("owner");
             if (side != 0 && side != 1) return; // a wreck (owner 100): neither side's, and nothing to show moving
             String real = j.optString("real", "");
@@ -1901,6 +1938,52 @@ final class JointCombat {
             ship.setAlly(owner == 0 && !mine);
             ship.setCurrentCR(m.getRepairTracker().getCR());
             register(id, ship, j, owner, mine);
+            Shown made = shown.get(id);
+            if (made != null && j.optJSONArray("modules") != null && j.optJSONArray("modules").length() > 0) {
+                made.modulesDue = j.optJSONArray("modules");
+                modules(made);
+            }
+        }
+
+        /**
+         * A station's modules, under the ids the leader gave them: found on our station by the slot they sit in,
+         * then streamed like ships (hull, flux, shields, weapons firing, wrecked), held in place by the station.
+         */
+        private void modules(Shown station) {
+            if (station.modulesDue == null || station.ship == null) return;
+            Map<String, ShipAPI> bySlot = new HashMap<String, ShipAPI>();
+            for (ShipAPI c : station.ship.getChildModulesCopy()) {
+                if (c != null && c.getStationSlot() != null) bySlot.put(c.getStationSlot().getId(), c);
+            }
+            org.json.JSONArray left = new org.json.JSONArray();
+            int mapped = 0;
+            for (int i = 0; i < station.modulesDue.length(); i++) {
+                JSONObject o = station.modulesDue.optJSONObject(i);
+                if (o == null) continue;
+                int mid = o.optInt("id");
+                if (shown.containsKey(mid)) continue;
+                ShipAPI c = bySlot.get(o.optString("slot"));
+                if (c == null) {
+                    left.put(o);
+                    continue;
+                }
+                Shown ms = new Shown();
+                ms.ship = c;
+                ms.module = true;
+                ms.owner = station.owner;
+                ms.ally = station.ally;
+                ms.player = station.player;
+                ms.spawnedAt = System.nanoTime();
+                ours.add(c);
+                idle(c);
+                immune(c.getMutableStats(), true);
+                shown.put(mid, ms);
+                unknown.remove(mid);
+                mapped++;
+            }
+            station.modulesDue = left.length() == 0 ? null : left;
+            if (mapped > 0) log.info("[MultiSector] battle view: " + mapped + " modules of "
+                    + (station.ship.getFleetMember() != null ? station.ship.getFleetMember().getShipName() : "a station") + " in place");
         }
 
         /** A ship we deployed here, now in the leader's battle: it's that one. */
@@ -2360,21 +2443,24 @@ final class JointCombat {
             }
             if (ship.isHulk()) return;
             // Where it is now, predicted from the last update (in real seconds, at the leader's speed).
-            float ahead = Math.min((now - sh.arrived) / 1e9f, 0.25f) * (leaderPaused ? 0f : leaderTime);
-            float tx = sh.x + sh.vx * ahead;
-            float ty = sh.y + sh.vy * ahead;
-            Vector2f pos = ship.getLocation();
-            float dx = tx - pos.x, dy = ty - pos.y;
-            if (dx * dx + dy * dy > 300f * 300f) pos.set(tx, ty);
-            else pos.set(pos.x + dx * 0.5f, pos.y + dy * 0.5f);
-            if (leaderPaused) {
-                ship.getVelocity().set(0f, 0f); // held where the leader's paused battle has it
-                ship.setAngularVelocity(0f);
-            } else {
-                ship.getVelocity().set(sh.vx, sh.vy);
-                ship.setAngularVelocity(sh.angVel);
+            // A module sits on its station: the station is placed, and carries it.
+            float ahead = sh.module ? 0f : Math.min((now - sh.arrived) / 1e9f, 0.25f) * (leaderPaused ? 0f : leaderTime);
+            if (!sh.module) {
+                float tx = sh.x + sh.vx * ahead;
+                float ty = sh.y + sh.vy * ahead;
+                Vector2f pos = ship.getLocation();
+                float dx = tx - pos.x, dy = ty - pos.y;
+                if (dx * dx + dy * dy > 300f * 300f) pos.set(tx, ty);
+                else pos.set(pos.x + dx * 0.5f, pos.y + dy * 0.5f);
+                if (leaderPaused) {
+                    ship.getVelocity().set(0f, 0f); // held where the leader's paused battle has it
+                    ship.setAngularVelocity(0f);
+                } else {
+                    ship.getVelocity().set(sh.vx, sh.vy);
+                    ship.setAngularVelocity(sh.angVel);
             }
             ship.setFacing(sh.facing + sh.angVel * ahead);
+            }
             ship.setHitpoints(Math.max(1f, sh.hull * ship.getMaxHitpoints()));
             if (Math.abs(ship.getCurrentCR() - sh.cr) > 0.01f) ship.setCurrentCR(sh.cr);
             FluxTrackerAPI ft = ship.getFluxTracker();
@@ -2398,7 +2484,7 @@ final class JointCombat {
             // Engine flames: same commands as the leader's ship (the move itself is overwritten above). Not on the
             // ship we fly ourselves: its engines show our own keys at once, and are what we read them back from.
             boolean ours = sh == pilot && flyingLive && ship == engine.getPlayerShip();
-            if (!ours) {
+            if (!ours && !sh.module) {
                 if ((sh.eng & E_ACCEL) != 0) ship.giveCommand(ShipCommand.ACCELERATE, null, 0);
                 if ((sh.eng & E_BACK) != 0) ship.giveCommand(ShipCommand.ACCELERATE_BACKWARDS, null, 0);
                 if ((sh.eng & E_DECEL) != 0) ship.giveCommand(ShipCommand.DECELERATE, null, 0);

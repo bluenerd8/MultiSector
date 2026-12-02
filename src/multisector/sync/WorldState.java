@@ -101,6 +101,7 @@ public final class WorldState implements EveryFrameScript {
         loggedRelations = false;
         BountyClaims.forget();
         HostBounties.forget();
+        BaseSync.forget();
         WorldBound.forget();
         CharacterVault.forget();
     }
@@ -131,6 +132,7 @@ public final class WorldState implements EveryFrameScript {
             }
             sendActs(s, now);
             HostBounties.frame(s, now);
+            BaseSync.frame(s, now);
             if (now - nextScan > 0) {
                 nextScan = now + SCAN_NANOS;
                 if (MultiSectorConfig.isShareSurveys()) scanPlaces(s);
@@ -169,12 +171,21 @@ public final class WorldState implements EveryFrameScript {
                 if (MultiSectorConfig.isShareSystemBounties()) applyBounties(j);
             } else if ("claimed".equals(w)) {
                 BountyClaims.apply(j);
+            } else if (StationKills.handles(w)) {
+                StationKills.apply(j);
+            } else if (BaseSync.handles(w)) {
+                BaseSync.apply(j);
             } else if (HostBounties.handles(w)) {
                 HostBounties.apply(j);
             }
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't apply a world change (" + w + "): " + e);
         }
+    }
+
+    /** A change for something we're in a dialog with: applied once it closes. */
+    static void defer(JSONObject j) {
+        deferred.add(j);
     }
 
     // ================================================================ raids and bombardments

@@ -1360,6 +1360,35 @@ The game's Esc menu (a panel in `com.fs.starfarer.campaign.save`, no API) has Sa
 
 **Not tested in a game yet.** To check: Esc menu and F8 open while moving (the others see the fleet go on); dock at a planet a while (the planet and your fleet move together, the date runs) with someone on the map, leave, and the fleet stays beside the planet; click away at once and it goes.
 
+## 61. Stations in the battle view; a destroyed base ends everywhere
+
+**From the 2 Dec test:** a joiner's view of a station battle never showed the station: "battle view can't make Conriat Donjon (missing here: [ship Conriat Donjon])", every second. Ships with modules were only rebuilt from their stock variant id, and this station's wasn't one the joiner's game had under that name. Even when one was found, its modules (most of a station's guns and armour) weren't streamed: no module damage, fire or kills.
+- **`ShipJson`** now writes a ship's modules with their own exact loadouts (`modules`: slot -> variant), and rebuilds a multi-module ship from its stock variant when the game has it, else from its hull, then puts each module's loadout on (`setModuleVariant`). Every use of ShipJson gets it (character files, colony storage, fleet locks, fleet sharing); old records still load.
+- **`JointCombat`**: the leader gives each module an id (streamed like a ship) and lists them, by station slot, in its station's `cship`. The view finds them on its station by slot (retrying each frame until they're there) and applies their state: hull, flux, shields, systems, weapons firing, armour, wrecking. A module isn't moved by the stream (its station carries it), and a `cgone` for one only forgets it. Asking again for a module's id gets its station announced again.
+
+**Base bounties:** a pirate or Luddic Path base (or a mod's, built the same way) ends when its station fleet dies in a battle, and its bounty pays the player in that battle, on that game only. Everyone else's game kept the base, the station and the bounty.
+- **`StationKills`** (a campaign listener): when a hidden market's station dies in a battle we were in, a `station` world event goes through the host to everyone. Every other game despawns that station as `OTHER`: the base's own intel then ends it as destroyed by someone else, removes the market, and pays nothing there. The bounty is paid once, on the winner's game. A notice says who destroyed it. If we're in a dialog with it, it waits for the dialog to close. Colonies' stations (not hidden) aren't touched; their own industry rebuilds them.
+- Which bases have a bounty posted is the host's from section 62. A joint battle's bounty still goes to its leader.
+
+**Not tested in a game yet.** To check: a joint battle against a station (the joiner sees the station and its modules, modules lose hull and blow up as on the leader's game; the joiner's log has "N modules of X in place"); destroy a base with a bounty, and on the others' games the base is gone with "X destroyed <base>. Its bounty went to them."
+
+## 62. Pirate and Pather bases, and their bounties, from the host
+
+Each game rolled its own bases (where, whose, how strong), grew them on its own, and posted its own bounties on them, so a bounty one player saw might not exist for another, and bases that appeared after a friend joined were in different places on each game.
+
+- **`BaseSync` (`shareBases`, on by default).** The host sends its bases every 5 s when they change, and every 30 s anyway (`{"e":"world","w":"bases"}`): market id, kind and class, faction, system, name, orbit, tier, station, and the bounty on it (faction, reward, reputation, days).
+- **On a friend's game**, once the host's list is in:
+  - its own game makes no new bases: the vanilla base managers' timers are held, the player-related one's timeout too, and any mod's `BaseEventManager` named by its sector memory key in `hostOnlyEventManagers`;
+  - its bases never post a bounty or grow on their own (their months counters are held);
+  - a host base it lacks is built here, as the host's class if we have it (Nexerelin's `NexPirateBaseIntel`), in the host's orbit and under the host's name, with the host's station for a Pather base. It keeps the host's market id (`$multisector_hostBase`);
+  - a base the host doesn't have ends here quietly;
+  - each base's tier and bounty are the host's. A bounty posted on the host is announced here the game's own way (in comm range); one that ran out there runs out here.
+- **`StationKills`** now names a base by the host's market id, so a base built from the host's ends everywhere too.
+- The fields involved (bounty, tier, the months counters) aren't in the API; they're reached through method handles, as the battle view's capture bars are. If that ever fails, the log says so and each game keeps its own bases as before.
+- **Still each game's own:** bases' raids (next: raids, expeditions and inspections from the host); a Pather base's station strength after it's built (set when built).
+
+**Not tested in a game yet.** To check: with a friend connected, the friend's log has "bases follow the host's: N built here, M ended here"; on the host, use the console (or wait) for a new base and a bounty on one, and the friend gets the same base in the same place and the same bounty notice; destroying a base built that way on either game ends it on both.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
@@ -1371,7 +1400,7 @@ Kept here so they aren't lost between test rounds:
      **Integrity:** each record carries a format version, the player, the world seed, a sequence number and a checksum. The host answers with the sequence and checksum, and the friend's game sends again until it does. An older sequence never replaces a newer one. A record is applied only to its own world seed. On load it's checked and parsed whole before anything is applied (all or nothing, and the player is told why if not). The host also writes a readable backup to `saves/common`, never loaded, for recovery by hand.
   4. **Passing a contract:** the owner's game sends the mission's record to another player, whose game rebuilds it, and the owner's ends.
 
-- **NPC factions' own activity:** Nexerelin's part is the host's from 0.1.18 (phase 1, section 35). Still each game's own: the vanilla game's raids and expeditions, pirate and Pathers bases, inspections, and commodity events.
+- **NPC factions' own activity:** Nexerelin's part is the host's from 0.1.18 (phase 1, section 35). Pirate and Pather bases and their bounties are the host's from section 62. Still each game's own: the vanilla game's raids and expeditions, inspections, and commodity events (next, in that order).
 - **Nexerelin phase 2: built, not yet tested** (section 39). All three parts are in: war fleets near every player and fightable by anyone, NPC markets' state from the host, and a friend's raids, bombardments and agents going up to it.
   - **Left over:**
     - claiming a war fleet that's already in a battle on the host's game;

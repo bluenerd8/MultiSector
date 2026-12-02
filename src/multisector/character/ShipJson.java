@@ -104,19 +104,35 @@ public final class ShipJson {
 
     public static JSONObject ship(FleetMemberAPI m) throws Exception {
         ShipVariantAPI v = m.getVariant();
-        JSONObject s = new JSONObject();
-        s.put("hull", v.getHullSpec().getHullId());
-        s.put("baseHull", v.getHullSpec().getBaseHullId());
-        s.put("stockVariant", v.getHullVariantId());
-        s.put("variantName", v.getDisplayName());
+        JSONObject s = variant(v);
         s.put("shipName", m.getShipName());
         s.put("flagship", m.isFlagship());
         s.put("cr", m.getRepairTracker().getCR());
         s.put("hullFraction", m.getStatus().getHullFraction());
         s.put("mothballed", m.getRepairTracker().isMothballed());
+        boolean modules = v.getModuleSlots() != null && !v.getModuleSlots().isEmpty();
+        s.put("hasModules", modules || (v.getStationModules() != null && !v.getStationModules().isEmpty()));
+        if (modules) {
+            // A station's (or any multi-module ship's) modules, each with its own exact loadout.
+            JSONObject mods = new JSONObject();
+            for (String slot : v.getModuleSlots()) {
+                ShipVariantAPI mv = v.getModuleVariant(slot);
+                if (mv != null) mods.put(slot, variant(mv));
+            }
+            s.put("modules", mods);
+        }
+        return s;
+    }
+
+    /** One variant's exact loadout (a ship's, or a module's). */
+    private static JSONObject variant(ShipVariantAPI v) throws Exception {
+        JSONObject s = new JSONObject();
+        s.put("hull", v.getHullSpec().getHullId());
+        s.put("baseHull", v.getHullSpec().getBaseHullId());
+        s.put("stockVariant", v.getHullVariantId());
+        s.put("variantName", v.getDisplayName());
         s.put("vents", v.getNumFluxVents());
         s.put("caps", v.getNumFluxCapacitors());
-        s.put("hasModules", v.getStationModules() != null && !v.getStationModules().isEmpty());
 
         JSONObject weapons = new JSONObject();
         for (String slot : v.getFittedWeaponSlots()) {
@@ -147,21 +163,50 @@ public final class ShipJson {
      * Rebuilds a ship with its exact loadout. Returns null if this game
      * doesn't have the hull. Missing weapons, wings and hullmods are left
      * off and added to skipped.
+     *
+     * A ship with modules (a station) starts from its stock variant when this
+     * game has it (that brings the module layout), else from its hull; each
+     * module then gets the exact loadout it had. Before, a station whose
+     * variant wasn't a stock one here couldn't be made at all.
      */
     public static FleetMemberAPI buildShip(JSONObject s, List<String> skipped) throws Exception {
         String label = s.optString("shipName", s.optString("hull"));
+        ShipVariantAPI v;
         if (s.optBoolean("hasModules")) {
-            // Multi-module ships: rebuilding each module's loadout isn't supported yet; use the stock layout.
             String stock = s.optString("stockVariant", "");
-            if (exists("variant", stock)) {
-                FleetMemberAPI m = Global.getFactory().createFleetMember(FleetMemberType.SHIP, stock);
-                m.setShipName(s.optString("shipName", m.getShipName()));
-                return m;
+            v = exists("variant", stock) ? Global.getSettings().getVariant(stock).clone() : buildVariant(s, label, skipped);
+            if (v == null) {
+                skipped.add("ship " + label + " (" + s.optString("hull") + ", variant " + stock + ")");
+                return null;
             }
-            skipped.add("ship " + label);
-            return null;
+            JSONObject mods = s.optJSONObject("modules");
+            if (mods != null) {
+                Iterator<?> it = mods.keys();
+                while (it.hasNext()) {
+                    String slot = (String) it.next();
+                    JSONObject mj = mods.optJSONObject(slot);
+                    ShipVariantAPI mv = mj == null ? null : buildVariant(mj, label + " module " + slot, skipped);
+                    if (mv == null) continue;
+                    try {
+                        v.setModuleVariant(slot, mv);
+                    } catch (RuntimeException e) {
+                        skipped.add("module " + slot + " of " + label);
+                    }
+                }
+            }
+        } else {
+            v = buildVariant(s, label, skipped);
+            if (v == null) return null;
         }
+        FactoryAPI f = Global.getFactory();
+        FleetMemberAPI m = f.createFleetMember(FleetMemberType.SHIP, v);
+        String shipName = s.optString("shipName", "");
+        if (!shipName.isEmpty()) m.setShipName(shipName);
+        return m;
+    }
 
+    /** A variant with exactly this loadout, on its hull; null (and noted) if this game doesn't have the hull. */
+    private static ShipVariantAPI buildVariant(JSONObject s, String label, List<String> skipped) throws Exception {
         ShipHullSpecAPI hull = hullSpec(s.optString("hull"));
         if (hull == null) hull = hullSpec(s.optString("baseHull"));
         if (hull == null) {
@@ -210,12 +255,7 @@ public final class ShipJson {
         }
         v.setNumFluxVents(s.optInt("vents", 0));
         v.setNumFluxCapacitors(s.optInt("caps", 0));
-
-        FactoryAPI f = Global.getFactory();
-        FleetMemberAPI m = f.createFleetMember(FleetMemberType.SHIP, v);
-        String shipName = s.optString("shipName", "");
-        if (!shipName.isEmpty()) m.setShipName(shipName);
-        return m;
+        return v;
     }
 
     // --------------------------------------------------------------- helpers

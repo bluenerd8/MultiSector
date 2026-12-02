@@ -41,6 +41,8 @@ public final class MultiSectorConfig {
     private static boolean joinNpcBattles = true;
     private static boolean shareRaids = true;
     private static boolean shareSystemBounties = true;
+    private static boolean shareBases = true;
+    private static final java.util.List<String> hostOnlyEventManagers = new java.util.ArrayList<String>();
     private static boolean sharePersonBounties = true;
     private static boolean keepWorldProgress = true;
     private static boolean nexerelinFromHost = true;
@@ -97,6 +99,13 @@ public final class MultiSectorConfig {
             joinNpcBattles = json.optBoolean("joinNpcBattles", true);
             shareRaids = json.optBoolean("shareRaids", true);
             shareSystemBounties = json.optBoolean("shareSystemBounties", true);
+            shareBases = json.optBoolean("shareBases", true);
+            hostOnlyEventManagers.clear();
+            org.json.JSONArray hm = json.optJSONArray("hostOnlyEventManagers");
+            for (int i = 0; hm != null && i < hm.length(); i++) {
+                String k = hm.optString(i, "").trim();
+                if (!k.isEmpty()) hostOnlyEventManagers.add(k);
+            }
             sharePersonBounties = json.optBoolean("sharePersonBounties", true);
             keepWorldProgress = json.optBoolean("keepWorldProgress", true);
             nexerelinFromHost = json.optBoolean("nexerelinFromHost", true);
@@ -233,6 +242,9 @@ public final class MultiSectorConfig {
     public static boolean isShareRaids() { return shareRaids; }
     /** Faction bounties on star systems are the host's, on every player's world. */
     public static boolean isShareSystemBounties() { return shareSystemBounties; }
+    public static boolean isShareBases() { return shareBases; }
+    /** Sector memory keys of mods' event managers (BaseEventManager) that make things only on the host's game. */
+    public static java.util.List<String> getHostOnlyEventManagers() { return hostOnlyEventManagers; }
     /** Person bounties are posted by the host's world only, and each friend's game shows the host's. */
     public static boolean isSharePersonBounties() { return sharePersonBounties; }
     /** A friend's contacts and learned blueprints in this world are kept in the host's save (WorldBound). */

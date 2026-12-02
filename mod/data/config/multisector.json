@@ -103,6 +103,15 @@
 	# a friend's game stops posting its own and shows the host's as soon as they're posted,
 	# with the same captain and fleet, so anyone can hunt them. The first to win is paid.
 	"sharePersonBounties":true,
+	# Pirate and Luddic Path bases, and the bounties posted on them, are the host's:
+	# a friend's game makes no bases of its own, builds the host's in the same places,
+	# and shows the same bounties. A base destroyed by anyone ends on every game.
+	"shareBases":true,
+	# Other mods' event managers that should make things only on the host's game: the
+	# sector memory key each keeps itself under (it must be a BaseEventManager). On a
+	# friend's game their timers are held, so they start nothing new while connected.
+	# Example: ["$core_pirateBaseManager"] (vanilla's base managers are always held).
+	"hostOnlyEventManagers":[],
 	# A friend's contacts and learned blueprints in this world are kept in the host's save,
 	# so a fresh copy of the host's world brings them back. Contacts are yours alone there.
 	"keepWorldProgress":true,
