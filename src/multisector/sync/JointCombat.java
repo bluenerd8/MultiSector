@@ -1269,7 +1269,7 @@ final class JointCombat {
         return !(script.startsWith("data.shipsystems.scripts.") && VANILLA_DATA_SCRIPTS.contains(script.substring(script.lastIndexOf('.') + 1)));
     }
 
-    private static void syncSystem(ShipSystemAPI sys, int state) {
+    private static void syncSystem(ShipAPI ship, ShipSystemAPI sys, int state) {
         ShipSystemAPI.SystemState[] all = ShipSystemAPI.SystemState.values();
         if (sys == null || state < 0 || state >= all.length || !forcible(sys)) return;
         ShipSystemAPI.SystemState want = all[state];
@@ -1281,12 +1281,48 @@ final class JointCombat {
                 || have == ShipSystemAPI.SystemState.OUT;
         if (wantOn == haveOn) return; // both running (or both not): let it run its course
         if (wantOn && sys.getSpecAPI() != null && modSystems.contains(sys.getSpecAPI().getId())) {
+            // A mod's script may count on what the AI always has when it uses the system: a target ship (Apex's
+            // bifurcator does target!! and took the game down). The stream doesn't say whom the ship aims at, so
+            // the nearest enemy stands in; with no enemy left it isn't switched on.
+            if (!aimForModSystem(ship)) return;
             ViewSystems.switchingOn(sys.getSpecAPI().getId());
         }
         try {
             sys.forceState(want, 0f);
         } catch (RuntimeException ignored) {
             // a system that won't be forced: no effect shown
+        }
+    }
+
+    /** Gives a view ship a target (the nearest live enemy ship) and aims it there, if it has none. False if none. */
+    private static boolean aimForModSystem(ShipAPI ship) {
+        if (ship == null) return false;
+        try {
+            ShipAPI t = ship.getShipTarget();
+            if (t == null || !t.isAlive() || t.isHulk() || t.getOwner() == ship.getOwner()) {
+                t = null;
+                float best = Float.MAX_VALUE;
+                com.fs.starfarer.api.combat.CombatEngineAPI e = Global.getCombatEngine();
+                if (e == null) return false;
+                for (ShipAPI o : e.getShips()) {
+                    if (o == ship || !o.isAlive() || o.isHulk() || o.isFighter() || o.getOwner() == ship.getOwner()
+                            || o.getOwner() > 1 || o.getOwner() < 0) continue;
+                    float d = com.fs.starfarer.api.util.Misc.getDistance(o.getLocation(), ship.getLocation());
+                    if (d < best) {
+                        best = d;
+                        t = o;
+                    }
+                }
+                if (t == null) return false;
+                ship.setShipTarget(t);
+            }
+            Vector2f mt = ship.getMouseTarget();
+            if (mt != null) mt.set(t.getLocation());
+            ShipwideAIFlags f = ship.getAIFlags();
+            if (f != null) f.setFlag(ShipwideAIFlags.AIFlags.SYSTEM_TARGET_COORDS, 1f, new Vector2f(t.getLocation()));
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -2475,8 +2511,8 @@ final class JointCombat {
             }
             if ((sh.flags & F_OVERLOAD) != 0 && !ft.isOverloaded()) ft.forceOverload(0f);
             // Systems, phase cloak and venting are set directly, as on the leader's game (commands could be refused here).
-            syncSystem(ship.getSystem(), sh.sys);
-            syncSystem(ship.getPhaseCloak(), sh.cloak);
+            syncSystem(ship, ship.getSystem(), sh.sys);
+            syncSystem(ship, ship.getPhaseCloak(), sh.cloak);
             ViewSystems.tick();
             boolean phased = (sh.flags & F_PHASED) != 0;
             if (ship.isPhased() != phased) ship.setPhased(phased);
