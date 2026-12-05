@@ -98,6 +98,7 @@ public class ClockSync implements EveryFrameScript {
         session.gameAlive(); // this world is open (the host tells friends when it closes)
         Session.State state = session.getState();
         if (state != Session.State.IDLE) Docking.track(); // before any catch-up below moves the planets
+        if (state != Session.State.IDLE) DockedTime.frame(); // is our time paused (docked, a menu, a dialog)?
         if (state == Session.State.HOSTING || state == Session.State.CONNECTED) dialogPauseKey(session);
         if (state != lastState) {
             lastState = state;

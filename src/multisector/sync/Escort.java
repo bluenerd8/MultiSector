@@ -53,6 +53,13 @@ public final class Escort implements EveryFrameScript {
     private static final long GRACE_NANOS = 8_000_000_000L;
     private long lastMenuNanos;
     private static boolean keepMoving = true;
+    /** When our fleet last moved on its own in a menu (System.nanoTime), or 0. */
+    private static long flewInMenuNanos;
+
+    /** Our fleet is flying its course right now though a menu is open: its time isn't paused. */
+    static boolean flyingInMenu() {
+        return flewInMenuNanos != 0 && System.nanoTime() - flewInMenuNanos < 500_000_000L;
+    }
 
     /** Start following that player's fleet. */
     static void start(int playerId) {
@@ -296,6 +303,7 @@ public final class Escort implements EveryFrameScript {
         if (dt <= 0f || me.getMoveDestination() == null) return;
         if (Misc.getDistance(me.getLocation(), me.getMoveDestination()) < 5f) return; // nowhere to go
         me.advance(dt * speedMult(s));
+        flewInMenuNanos = now;
     }
 
     private static boolean worldRunning(Session s) {

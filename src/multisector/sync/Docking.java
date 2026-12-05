@@ -58,7 +58,6 @@ final class Docking {
         dy = me.getLocation().y - t.getLocation().y;
         seenNanos = System.nanoTime();
         placed = null;
-        dockedTimeDue = true;
     }
 
     /**
@@ -89,28 +88,9 @@ final class Docking {
         }
     }
 
-    /** Docked since the date last caught up: the next jump is time spent docked. */
-    private static boolean dockedTimeDue;
-
-    /**
-     * Is the date's jump right now time we spent docked? True while docked, and for the catch-up right after
-     * the dialog closes (once, within a few seconds). Docked time is paused for us, as in single player: no
-     * supplies used, and the month's income and costs only for the time we weren't docked ({@link DockedTime}).
-     */
-    static boolean takeDockedTime() {
-        if (current() != null) {
-            dockedTimeDue = true;
-            return true;
-        }
-        boolean due = dockedTimeDue && System.nanoTime() - seenNanos <= KEEP_NANOS;
-        dockedTimeDue = false;
-        return due;
-    }
-
     /** A save is loading: the remembered entity belonged to the old world. */
     static void forget() {
         last = null;
         placed = null;
-        dockedTimeDue = false;
     }
 }

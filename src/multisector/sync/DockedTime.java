@@ -22,8 +22,9 @@ import java.util.Set;
 /**
  * A month's income and costs, counted for the time the player was active in it.
  *
- * <p>Docked at a planet or station, a player's time is paused, as in single player: no supplies used, nothing
- * repaired. The shared date goes on, so the month's money was paid for those days too (0.1.56), or, skipping the
+ * <p>Docked at a planet or station, in any dialog, in a battle, in a menu (unless our fleet is flying its course
+ * there, {@link Escort#flyingInMenu}), or with the map paused, a player's time is paused, as in single player: no
+ * supplies used, nothing repaired. The shared date goes on, so the month's money was paid for those days too (0.1.56), or, skipping the
  * economy's ticks for them (0.1.58), in uneven tenths: a tick every three active days, and the month's last always.
  *
  * <p>Now every tick comes as the date passes ({@link EconomyCatchUp}), and the days spent docked are counted, per
@@ -44,9 +45,51 @@ public final class DockedTime implements EconomyTickListener {
             MonthlyReport.PRODUCTION_WEAPONS, MonthlyReport.STOCKPILING, MonthlyReport.RESTOCKING,
             MonthlyReport.CORRUPTION, MonthlyReport.LAST_MONTH_DEBT, MonthlyReport.POSTPONE_RETIREMENT));
 
+    // ---------------------------------------------------------------- is our time paused?
+
+    /** Within this long after a pause, the date's jump is still that pause's catch-up. */
+    private static final long KEEP_NANOS = 5_000_000_000L;
+    private static long pausedSeen;
+    private static boolean pausedDue;
+
+    /** Every campaign frame (paused too). */
+    static void frame() {
+        if (pausedNow()) inBattle();
+    }
+
+    /** Every battle frame: our campaign stands still while we fight (or watch someone's battle). */
+    static void inBattle() {
+        pausedSeen = System.nanoTime();
+        pausedDue = true;
+    }
+
+    /**
+     * Is the date's jump right now time our game stood still? True while paused, and for the catch-up right after
+     * (once, within a few seconds).
+     */
+    static boolean takePausedTime() {
+        if (pausedNow()) {
+            inBattle();
+            return true;
+        }
+        boolean due = pausedDue && System.nanoTime() - pausedSeen <= KEEP_NANOS;
+        pausedDue = false;
+        return due;
+    }
+
+    private static boolean pausedNow() {
+        try {
+            if (Global.getSector().getCampaignUI() == null) return false;
+            if (ClockSync.isMapView()) return Global.getSector().isPaused(); // our own pause on the map
+            return !Escort.flyingInMenu(); // docked, a dialog, a menu
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     // ---------------------------------------------------------------- counting the days
 
-    /** The date is about to jump this many days while we're docked (before the date changes). */
+    /** The date is about to jump this many days while our time is paused (before the date changes). */
     static void docked(float days) {
         if (!(days > 0f)) return;
         try {
@@ -161,7 +204,7 @@ public final class DockedTime implements EconomyTickListener {
             report.setDebt(0);
         }
         me.getCargo().getCredits().set(now);
-        String text = String.format(Locale.ROOT, "Docked %.0f of %.0f days last month: income and costs counted for %.0f%% of it (%s%s).",
+        String text = String.format(Locale.ROOT, "Paused %.0f of %.0f days last month (docked, menus, battles): income and costs counted for %.0f%% of it (%s%s).",
                 docked, monthDays, keep * 100f, after > before ? "+" : "-", Misc.getDGSCredits(Math.abs(after - before)));
         log.info("[MultiSector] " + text + " Month's total " + before + " -> " + after);
         try {
