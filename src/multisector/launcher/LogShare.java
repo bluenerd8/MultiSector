@@ -53,6 +53,8 @@ final class LogShare {
     /** How often the log is looked at, and sent at most. */
     static final long POLL_MS = 15_000L;
     static final long PERIOD_MS = 5L * 60L * 1000L;
+    /** After the game closes: how long to wait for a crash's error before sending. */
+    static final long CLOSE_WAIT_MS = 30_000L;
     /** The first time: this much of the end of the log (this session so far, usually). */
     private static final long FIRST_BYTES = 4L * 1024L * 1024L;
     /** Most of the filtered log sent in one go (the newest part). */
@@ -67,6 +69,8 @@ final class LogShare {
     private boolean pendingCrash;
     private long lastSent;
     private boolean wasRunning;
+    /** When the game was seen closing (0: not waiting to send that). */
+    private long closedAt;
     private volatile boolean stopped;
     /** Host: how far into our log each friend has had (by name). */
     private final Map<String, Long> sentTo = new HashMap<String, Long>();
@@ -130,8 +134,10 @@ final class LogShare {
             }
         }
         boolean running = game.isGameRunning();
-        boolean closed = wasRunning && !running;
+        // The game shuts its window before it writes a fatal error: a closing waits a little for that.
+        if (wasRunning && !running) closedAt = now;
         wasRunning = running;
+        boolean closed = closedAt != 0L && now - closedAt >= CLOSE_WAIT_MS;
         Target t = target;
         String address = t == null ? null : t.hostAddress();
         if (address == null || address.trim().isEmpty()) return;
@@ -141,6 +147,7 @@ final class LogShare {
         exchange(address.trim(), t.myName(), reason, pending.toString());
         pending.setLength(0);
         pendingCrash = false;
+        closedAt = 0L;
         lastSent = now;
     }
 
