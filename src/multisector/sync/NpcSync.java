@@ -99,6 +99,23 @@ public class NpcSync implements EveryFrameScript {
     private String pubLoc;
     private final Map<String, Integer> handles = new HashMap<String, Integer>();
     private final Map<Integer, CampaignFleetAPI> byHandle = new HashMap<Integer, CampaignFleetAPI>();
+
+    /**
+     * From our battles: campaign scripts (this one included) stop while we fight, so a friend asking for another
+     * fleet in our system got no answer until our battle was over ("No answer. Try again in a moment."), and
+     * couldn't fight anything there. Their requests are answered from combat too. Our battle's own fleets are
+     * refused as before ("it's in our battle").
+     */
+    static void answerLocksInCombat(Session s) {
+        NpcSync n = current;
+        if (n == null || !MultiSectorConfig.isSyncNpcFleets()) return;
+        if (s.getState() != Session.State.HOSTING && (s.getState() != Session.State.CONNECTED || s.getMyId() < 0)) return;
+        try {
+            FleetLocks.handleMessages(s, WarFleets.withWar(n.byHandle), s.playerName(s.getMyId()));
+        } catch (RuntimeException e) {
+            Global.getLogger(NpcSync.class).warn("[MultiSector] couldn't answer a fleet request during our battle", e);
+        }
+    }
     private final Map<Integer, Integer> sentHash = new HashMap<Integer, Integer>();
     private int nextHandle = 1;
     private long nextCapture;

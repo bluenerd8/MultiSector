@@ -49,6 +49,9 @@ public final class JointCombatHook extends BaseEveryFrameCombatPlugin {
         }
         if (leader != null) leader.advance(amount, events);
         if (Session.get().isActive()) PauseEverywhere.combatFrame(engine);
+        if (engine.isInCampaign() && !engine.isInCampaignSim() && !JointCombat.isViewing()) {
+            NpcSync.answerLocksInCombat(Session.get()); // friends can still fight elsewhere in our system
+        }
     }
 
     @Override

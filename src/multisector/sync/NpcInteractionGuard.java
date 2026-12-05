@@ -322,6 +322,7 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             if (engaged) dialog.getTextPanel().addPara(fleet.getName() + " has caught up with your fleet!");
             dialog.getTextPanel().addPara("Your comms officer reaches " + Session.get().playerName(owner)
                     + "'s world about " + fleet.getName() + "...");
+            FleetLocks.requestNeighbours(fleet); // first, so their answers come before this one's
             FleetLocks.request(owner, handle);
             leaveOnly();
         }
@@ -335,12 +336,14 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
                 if (waited > TIMEOUT_SECONDS) {
                     answered = true;
                     FleetLocks.release(owner, handle); // in case their yes is still on its way
+                    FleetLocks.dropNeighbours();
                     dialog.getTextPanel().addPara("No answer. Try again in a moment.");
                 }
                 return;
             }
             answered = true;
             if (!r.granted) {
+                FleetLocks.dropNeighbours();
                 dialog.getTextPanel().addPara(!r.missionOf.isEmpty()
                         ? "This is " + r.missionOf + "'s mission target. Only " + r.missionOf + " can deal with it"
                                 + (r.holderId >= 0 ? ", and they're fighting it now." : "; if they fight it, you can join their battle.")
@@ -359,14 +362,20 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             }
             if (!FleetLocks.takeOver(owner, handle, fleet, r.fleetJson)) {
                 FleetLocks.release(owner, handle);
+                FleetLocks.dropNeighbours();
                 dialog.getTextPanel().addPara("Couldn't copy that fleet into this game. Leaving it alone.");
                 return;
             }
             granted = true;
             int inBattle = r.battleJson.isEmpty() ? 0 : FleetLocks.takeOverBattle(owner, handle, fleet, r.battleJson);
+            int nearby = FleetLocks.takeNeighbours();
             dialog.getTextPanel().addPara(inBattle > 0
                     ? "Connected. The battle (" + inBattle + " fleets) holds while you decide which side to join."
                     : "Connected. The fleet holds position while you deal with it.");
+            if (nearby > 0) {
+                dialog.getTextPanel().addPara(nearby == 1 ? "A fleet nearby is held for you too, in case it joins the fight."
+                        : nearby + " fleets nearby are held for you too, in case they join the fight.");
+            }
             dialog.getOptionPanel().clearOptions();
             dialog.getOptionPanel().addOption("Continue", "continue");
             dialog.getOptionPanel().addOption("Leave", "leave");
@@ -386,6 +395,7 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
                 return;
             }
             dialog.dismiss(); // FleetLocks sees the dialog close and lets the owner know
+            if (!granted) FleetLocks.dropNeighbours();
             if (!granted && answered) return;
             if (!answered) {
                 answered = true;

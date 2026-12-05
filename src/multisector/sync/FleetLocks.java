@@ -636,6 +636,7 @@ public final class FleetLocks {
         if (a == null) return;
         if (NpcSync.dialogTarget() == a.fleet) return; // still talking or fighting
         active = null;
+        letBackIn();
         List<Active> all = new ArrayList<Active>();
         all.add(a);
         all.addAll(group);
@@ -702,6 +703,174 @@ public final class FleetLocks {
         awaitingHash.remove(handle);
     }
 
+    // ---------------------------------------------------------------- fleets near the one we asked for
+
+    /** One of the owner's fleets near the one we asked for, asked for too. */
+    private static final class Neighbour {
+        final int owner;
+        final int handle;
+        final CampaignFleetAPI fleet;
+
+        Neighbour(int owner, int handle, CampaignFleetAPI fleet) {
+            this.owner = owner;
+            this.handle = handle;
+            this.fleet = fleet;
+        }
+    }
+
+    /** Handle -> a nearby fleet we asked for alongside the one we clicked. */
+    private static final Map<Integer, Neighbour> neighbours = new java.util.LinkedHashMap<Integer, Neighbour>();
+    /**
+     * Fleets whose "ignores other fleets" flag we changed for this encounter -> their own value (null if they
+     * had none): set on fleets kept out of our battle, lifted on owner fleets held for us (stand-ins carry it, so
+     * the game wouldn't pull them in otherwise).
+     */
+    private static final Map<CampaignFleetAPI, Object> keptOut = new java.util.IdentityHashMap<CampaignFleetAPI, Object>();
+
+    /**
+     * Before asking for a fleet: ask its owner for every other fleet of theirs the game could pull into the
+     * battle with it (within the game's join range). The game decides who actually joins, as in single player;
+     * this only makes sure each of them is held for us, and its losses go back to its owner. Asked first, so
+     * their answers arrive before the clicked fleet's.
+     */
+    static void requestNeighbours(CampaignFleetAPI clicked) {
+        dropNeighbours();
+        if (clicked == null || clicked.getContainingLocation() == null) return;
+        Session s = Session.get();
+        float bonus = 0f;
+        try {
+            bonus = Global.getSettings().getFloat("battleJoinRangePlayerFactionBonus");
+        } catch (RuntimeException ignored) {
+            // older settings: no bonus
+        }
+        for (CampaignFleetAPI f : clicked.getContainingLocation().getFleets()) {
+            if (f == clicked || f.isPlayerFleet() || f.getBattle() != null || f.isStationMode()) continue;
+            if (f.getFleetData() == null || f.getFleetData().getNumMembers() <= 0) continue;
+            com.fs.starfarer.api.campaign.rules.MemoryAPI mem = f.getMemoryWithoutUpdate();
+            if (mem.getBoolean(PuppetManager.PUPPET_FLAG)) continue; // another player: never pulled in this way
+            if (mem.getBoolean(NpcSync.HIDDEN_FLAG)) {
+                keepOut(f, "not in the owner's world"); // our own fleet, hidden because their world lacks it
+                continue;
+            }
+            float dist = com.fs.starfarer.api.util.Misc.getDistance(clicked.getLocation(), f.getLocation())
+                    - clicked.getRadius() - f.getRadius();
+            float range = com.fs.starfarer.api.util.Misc.getBattleJoinRange()
+                    + (f.getFaction().isPlayerFaction() ? bonus : 0f) + 100f;
+            if (dist >= range) continue;
+            if (MissionTargets.missionOf(f) != null) {
+                keepOut(f, "another player's mission target"); // only their game can complete it
+                continue;
+            }
+            int owner, h;
+            int war = WarFleets.handleOf(f);
+            if (war >= 0) {
+                owner = Session.hostId();
+                h = war;
+            } else if (mem.getBoolean(NpcSync.MIRROR_FLAG) || mem.getBoolean(NpcSync.DRIVEN_FLAG)) {
+                owner = NpcSync.followedOwner();
+                h = NpcSync.handleOf(f);
+            } else {
+                continue; // our own world's fleet: the game's to pull in, as ever
+            }
+            if (owner < 0 || h < 0 || owner == s.getMyId()) {
+                keepOut(f, "not in the shared world right now");
+                continue;
+            }
+            neighbours.put(h, new Neighbour(owner, h, f));
+            request(owner, h);
+        }
+        if (!neighbours.isEmpty()) log.info("[MultiSector] also asking for " + neighbours.size()
+                + " fleets near " + clicked.getName() + " (the game may pull them into the battle)");
+    }
+
+    /**
+     * The clicked fleet was granted: each nearby fleet granted too becomes its owner's exact copy and is reported
+     * with the rest when we're done. One we didn't get (another player has it, or no answer yet) stays out of our
+     * battle, as a fleet already busy elsewhere would. Returns how many were added.
+     */
+    static int takeNeighbours() {
+        int added = 0;
+        for (Neighbour nb : neighbours.values()) {
+            Reply r = takeReply(nb.handle);
+            if (isActive(nb.fleet)) continue; // already part of the battle we were given
+            if (r != null && r.granted && r.battleJson.isEmpty() && nb.fleet.getBattle() == null
+                    && nb.fleet.getContainingLocation() != null) {
+                Active a = rebuild(nb.owner, nb.handle, nb.fleet, r.fleetJson);
+                if (a != null) {
+                    group.add(a);
+                    letIn(nb.fleet);
+                    added++;
+                    continue;
+                }
+            }
+            if (r == null || r.granted) release(nb.owner, nb.handle); // no answer yet, or one we can't use
+            if (r != null && !r.battleJson.isEmpty()) releaseBattle(nb.owner, r.battleJson);
+            keepOut(nb.fleet, r == null ? "no answer from its owner yet"
+                    : !r.holder.isEmpty() ? r.holder + " is dealing with it" : "not available");
+        }
+        neighbours.clear();
+        if (added > 0) log.info("[MultiSector] " + added + " nearby fleets held for us too");
+        return added;
+    }
+
+    /** Everything a whole-battle answer held for us, except fleets we're using. */
+    private static void releaseBattle(int owner, String battleJson) {
+        try {
+            JSONArray arr = new JSONArray(battleJson);
+            for (int i = 0; i < arr.length(); i++) {
+                int h = arr.getJSONObject(i).optInt("h", -1);
+                if (h < 0 || (active != null && active.handle == h)) continue;
+                boolean used = false;
+                for (Active g : group) if (g.handle == h) used = true;
+                if (!used) release(owner, h);
+            }
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't release a battle we didn't use", e);
+        }
+    }
+
+    /** We didn't get the clicked fleet (or left first): let go of the nearby ones too. */
+    static void dropNeighbours() {
+        for (Neighbour nb : neighbours.values()) {
+            replies.remove(nb.handle);
+            release(nb.owner, nb.handle);
+        }
+        neighbours.clear();
+        letBackIn();
+    }
+
+    /** The game's own flag that keeps a fleet from joining other fleets' battles, for this encounter only. */
+    private static void keepOut(CampaignFleetAPI f, String why) {
+        if (keptOut.containsKey(f)) return;
+        com.fs.starfarer.api.campaign.rules.MemoryAPI mem = f.getMemoryWithoutUpdate();
+        String key = com.fs.starfarer.api.impl.campaign.ids.MemFlags.FLEET_IGNORES_OTHER_FLEETS;
+        keptOut.put(f, mem.contains(key) ? mem.get(key) : null);
+        mem.set(key, true);
+        log.info("[MultiSector] " + f.getName() + " stays out of our battle: " + why);
+    }
+
+    /** Held for us: the game may pull it into our battle like any fleet of its own. */
+    private static void letIn(CampaignFleetAPI f) {
+        if (keptOut.containsKey(f)) return;
+        com.fs.starfarer.api.campaign.rules.MemoryAPI mem = f.getMemoryWithoutUpdate();
+        String key = com.fs.starfarer.api.impl.campaign.ids.MemFlags.FLEET_IGNORES_OTHER_FLEETS;
+        if (!mem.contains(key)) return;
+        keptOut.put(f, mem.get(key));
+        mem.unset(key);
+    }
+
+    /** The encounter is over: fleets kept out of it, or let in, behave as before. */
+    static void letBackIn() {
+        if (keptOut.isEmpty()) return;
+        String key = com.fs.starfarer.api.impl.campaign.ids.MemFlags.FLEET_IGNORES_OTHER_FLEETS;
+        for (Map.Entry<CampaignFleetAPI, Object> e : keptOut.entrySet()) {
+            com.fs.starfarer.api.campaign.rules.MemoryAPI mem = e.getKey().getMemoryWithoutUpdate();
+            if (e.getValue() == null) mem.unset(key);
+            else mem.set(key, e.getValue());
+        }
+        keptOut.clear();
+    }
+
     /** Follower: the fleet currently locked for us, if any. */
     static CampaignFleetAPI activeFleet() {
         Active a = active;
@@ -717,5 +886,7 @@ public final class FleetLocks {
         replies.clear();
         awaiting.clear();
         awaitingHash.clear();
+        neighbours.clear();
+        keptOut.clear();
     }
 }
