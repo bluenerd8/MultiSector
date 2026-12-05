@@ -23,6 +23,11 @@ import java.lang.invoke.MethodType;
  * <p>Now the days the date jumps go into the stepper's own count, and any tick they were due fires then. As in the
  * game, the month's last tick (and the payment) comes when the month changes. A tick fired this way reports to
  * everything that listens for ticks; the economy's own recalculation for that tick is left to the next real one.
+ *
+ * <p><b>Except time spent docked</b> ({@link Docking#takeDockedTime}): docked at a planet or station, the player's
+ * time is paused, as in single player. No supplies are used, and no income or salaries are counted either, so a
+ * month spent half docked pays (and costs) about half. Menus, fleet dialogs and following the host's fast-forward
+ * still count.
  */
 final class EconomyCatchUp {
 
@@ -63,7 +68,15 @@ final class EconomyCatchUp {
      * changes, so ticks still due in this month are this month's.
      */
     static void skipped(float days) {
-        if (!(days > 0f) || !ready()) return;
+        if (!(days > 0f)) return;
+        if (Docking.takeDockedTime()) {
+            if (days >= 0.5f) {
+                log.info(String.format(java.util.Locale.ROOT,
+                        "[MultiSector] %.1f days docked: no income or salaries for them", days));
+            }
+            return;
+        }
+        if (!ready()) return;
         try {
             EconomyAPI e = Global.getSector().getEconomy();
             if (!(e instanceof Economy)) return;

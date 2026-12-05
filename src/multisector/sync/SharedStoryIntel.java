@@ -26,6 +26,8 @@ public final class SharedStoryIntel extends BaseIntelPlugin {
     private final String id;
     private String name = "", startedBy = "", startedAt = "", step = "", stage = "", lastBy = "", icon;
     private String entityId = "", systemId = "", place = "";
+    /** Everyone the host has down as taking part (they'd get its completion experience). */
+    private String parts = "";
     private boolean done, failed;
 
     SharedStoryIntel(String id) {
@@ -53,6 +55,10 @@ public final class SharedStoryIntel extends BaseIntelPlugin {
         entityId = q.optString("entity", "");
         systemId = q.optString("system", "");
         place = q.optString("place", "");
+        org.json.JSONArray a = q.optJSONArray("parts");
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; a != null && i < a.length(); i++) b.append(i == 0 ? "" : ", ").append(a.optString(i));
+        parts = b.toString();
         done = q.optBoolean("done");
         failed = q.optBoolean("failed");
         return !before.equals(stage + "|" + step + "|" + done + "|" + failed);
@@ -104,10 +110,14 @@ public final class SharedStoryIntel extends BaseIntelPlugin {
         Color tc = getBulletColorForMode(mode);
         info.addPara(getName(), getTitleColor(mode), 0f);
         bullet(info);
-        if (!startedBy.isEmpty()) info.addPara("Started by %s", 3f, tc, Misc.getHighlightColor(), startedBy);
-        if (!isFinished() && !step.isEmpty()) info.addPara(step, 0f, tc);
-        else if (!isFinished() && !place.isEmpty()) info.addPara("At %s", 0f, tc, Misc.getHighlightColor(), place);
+        if (!isFinished() && !step.isEmpty()) info.addPara(step, 3f, tc);
+        else if (!isFinished() && !place.isEmpty()) info.addPara("At %s", 3f, tc, Misc.getHighlightColor(), place);
         unindent(info);
+        // A small tag: whose quest this is.
+        if (!startedBy.isEmpty()) {
+            Color g = Misc.getGrayColor();
+            info.addPara("  by %s", 0f, g, Misc.scaleAlpha(Misc.getHighlightColor(), 0.7f), startedBy);
+        }
     }
 
     @Override
@@ -123,6 +133,7 @@ public final class SharedStoryIntel extends BaseIntelPlugin {
         if (!startedBy.isEmpty()) {
             info.addPara("%s began it" + (startedAt.isEmpty() ? "." : " on " + startedAt + "."), opad, h, startedBy);
         }
+        if (!parts.isEmpty()) info.addPara("Taking part: %s.", opad, Misc.getGrayColor(), h, parts);
         if (done) {
             info.addPara("It has been completed" + (lastBy.isEmpty() ? "." : ", last by %s."), opad, h, lastBy);
             info.addPara("If its final reward is shared, claim it in the players window (F6).", opad, Misc.getGrayColor());

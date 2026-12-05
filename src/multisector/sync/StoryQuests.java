@@ -56,6 +56,12 @@ final class StoryQuests {
     /** Host: when each quest's completion was first heard of (its other copies get a moment to finish too). */
     private static final Map<String, Long> doneSeen = new HashMap<String, Long>();
     private static final long SETTLE_NANOS = 30_000_000_000L;
+    /**
+     * Friend: the story quests already in this game when we first looked. A friend's world is a fresh copy of
+     * the host's save, so those are the host's (the host reports them), not ours: reporting them made the friend
+     * a participant, and the one driving them, in every quest the host had going. Null until we look.
+     */
+    private static Set<String> fromSave;
     /** Friend: completion experience had, by quest (never twice). */
     private static final Set<String> xpHad = new HashSet<String>();
 
@@ -72,6 +78,17 @@ final class StoryQuests {
         firstList = true;
         doneSeen.clear();
         xpHad.clear();
+        fromSave = null;
+    }
+
+    private static String idOf(BaseHubMission m) {
+        String id = m.getMissionId();
+        return id == null || id.isEmpty() ? m.getClass().getSimpleName() : id;
+    }
+
+    /** A friend's copy of one of the host's story quests (see {@link #fromSave}). */
+    private static boolean hostsCopy(Session s, String id) {
+        return s.getState() == Session.State.CONNECTED && fromSave != null && fromSave.contains(id);
     }
 
     static boolean handles(String w) {
@@ -86,7 +103,13 @@ final class StoryQuests {
         nextScan = now + SCAN_NANOS;
         boolean host = s.getState() == Session.State.HOSTING;
         String me = s.playerName(s.getMyId());
+        if (!host && fromSave == null) {
+            fromSave = new HashSet<String>();
+            for (BaseHubMission m : storyMissions()) fromSave.add(idOf(m));
+            if (!fromSave.isEmpty()) log.info("[MultiSector] story quests in the host's save, the host's to report: " + fromSave);
+        }
         for (BaseHubMission m : storyMissions()) {
+            if (hostsCopy(s, idOf(m))) continue;
             JSONObject q = describe(m);
             if (q == null) continue;
             String id = q.getString("id");
@@ -131,8 +154,7 @@ final class StoryQuests {
     }
 
     private static JSONObject describe(BaseHubMission m) throws Exception {
-        String id = m.getMissionId();
-        if (id == null || id.isEmpty()) id = m.getClass().getSimpleName();
+        String id = idOf(m);
         JSONObject q = new JSONObject().put("id", id);
         q.put("name", m.getBaseName());
         Object stage = m.getCurrentStage();
@@ -222,7 +244,13 @@ final class StoryQuests {
         r.put(id, n);
         save();
         dirty = true;
-        if (isNew) {
+        boolean over = q.optBoolean("done") || q.optBoolean("failed");
+        if (isNew && over) {
+            // Already over when first seen (a save from before MultiSector tracked it): recorded, not announced.
+            log.info("[MultiSector] story quest \"" + q.optString("name") + "\" was already "
+                    + (q.optBoolean("done") ? "completed" : "over") + " (" + by + ")");
+            known.add(id);
+        } else if (isNew) {
             log.info("[MultiSector] " + by + " began the story quest \"" + q.optString("name") + "\"");
             if (!by.equals(s.playerName(s.getMyId()))) {
                 s.notice(by + " began the story quest \"" + q.optString("name") + "\". It's in your intel: anyone can take part.");
@@ -264,7 +292,7 @@ final class StoryQuests {
                 JSONObject q = hostList.optJSONObject(i);
                 if (q == null || !known.add(q.optString("id"))) continue;
                 String by = q.optString("startedBy", "Someone");
-                if (!firstList && !by.equals(me)) {
+                if (!firstList && !by.equals(me) && !q.optBoolean("done") && !q.optBoolean("failed")) {
                     s.notice(by + " began the story quest \"" + q.optString("name") + "\". It's in your intel: anyone can take part.");
                 }
             }
@@ -291,7 +319,8 @@ final class StoryQuests {
                 if (m.isEnding() || m.isEnded()) continue;
                 SectorEntityToken at = m.getMapLocation(null);
                 if (at == null || at.getContainingLocation() != here) continue;
-                String id = m.getMissionId() == null ? m.getClass().getSimpleName() : m.getMissionId();
+                String id = idOf(m);
+                if (hostsCopy(s, id)) continue; // the host's quest, in our copy of their save
                 JSONObject q = recordOf(s, id);
                 String by = q == null ? "" : q.optString("by", "");
                 if (by.isEmpty() || by.equals(myName)) return FleetSync.locationId(here);
@@ -463,7 +492,8 @@ final class StoryQuests {
         Set<String> ownRunning = new HashSet<String>();
         for (BaseHubMission m : storyMissions()) {
             if (m.isEnding() || m.isEnded()) continue;
-            String id = m.getMissionId() == null ? m.getClass().getSimpleName() : m.getMissionId();
+            String id = idOf(m);
+            if (hostsCopy(Session.get(), id)) continue; // a copy of the host's: the shared entry is the live one
             ownRunning.add(id);
         }
         for (int i = 0; i < list.length(); i++) {

@@ -1503,6 +1503,8 @@ A commission's 15,000 stipend paid random, smaller amounts. Colony income, upkee
 
 **Not tested in a game yet.** To check: hold a commission, spend a good part of a month in markets or dialogs (or as a friend while the host fast-forwards), and the month's stipend is the full amount the commission screen shows.
 
+- **(0.1.58) Docked time is paused for money too.** While a player is docked at a planet or station, their game is paused, so no supplies are used and nothing is repaired. Now no income or salaries are counted for that time either: the date's catch-up when the dialog closes (and any following steps while docked) skips the economy ticks (`Docking.takeDockedTime`). A month spent half docked pays and costs about half; the month still ends (and pays) on the shared date. Menus on the map, fleet dialogs and following the host's fast-forward still count. Asked for because early game felt too punishing and rushed: sitting in a market no longer costs salaries.
+
 ## 70. Joint battle rewards shared by damage, the game's own way (`JointShares`)
 
 Before, a joint battle's loot, experience and bounties went to the leader alone, however much the joiners did.
@@ -1544,6 +1546,9 @@ Step 1 of making story quests a sector-wide event. Before, a player who never pi
 **Step 2, not built:** each game creates the real quest at the group's stage, so everyone has its dialog options and can do steps themselves. It goes one story line at a time, Galatia Academy first, after step 1 and the flags are tested.
 
 **Not tested in a game yet.** To check: one player takes a story quest (for example at the Galatia Academy). The other gets the notice and an entry under Story in their intel, with a marker, and it updates as the first player moves on.
+
+- **(0.1.58) Saves with quests already going.** Within 5 s of loading, the host's game reports every story quest in its intel, so quests begun before MultiSector (or before this feature) show up for everyone. Ones already over when first seen are recorded without a "began" notice. **A friend's copy of the host's save** holds the host's quests too: at the friend's first look those are noted (`fromSave`) and never reported by the friend, nor counted as "driven" by them, nor used to hide the shared entry. Before, every friend was recorded as taking part in (and last moving on) every quest the host had going, which gave them completion experience and driver priority in its system. Not tracked: story intel that isn't a hub mission (the Diktat's `SDDevastation`/`SDResolution` events, `PlanetaryShieldIntel`); the fleet log and tutorial are left out on purpose.
+- **(0.1.58) Who started it, as a small tag.** In the intel list, a shared story entry ends with a small gray "by <name>" under its step. Its details also list everyone the host has down as taking part (who would get its completion experience), handy for checking participation. A game running the quest itself shows the game's own entry, which has no tag.
 
 ## 73. Any story quest's reward, for everyone to claim (`StoryRewards`)
 
