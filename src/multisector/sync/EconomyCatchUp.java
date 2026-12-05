@@ -24,10 +24,9 @@ import java.lang.invoke.MethodType;
  * game, the month's last tick (and the payment) comes when the month changes. A tick fired this way reports to
  * everything that listens for ticks; the economy's own recalculation for that tick is left to the next real one.
  *
- * <p><b>Except time spent docked</b> ({@link Docking#takeDockedTime}): docked at a planet or station, the player's
- * time is paused, as in single player. No supplies are used, and no income or salaries are counted either, so a
- * month spent half docked pays (and costs) about half. Menus, fleet dialogs and following the host's fast-forward
- * still count.
+ * <p><b>Time spent docked</b> ({@link Docking#takeDockedTime}) ticks too, so every month has its ten, but its
+ * days are counted ({@link DockedTime}): once the month is paid, its time-based part is scaled to the share of
+ * the month the player was active. Menus, fleet dialogs and following the host's fast-forward count as active.
  */
 final class EconomyCatchUp {
 
@@ -70,11 +69,11 @@ final class EconomyCatchUp {
     static void skipped(float days) {
         if (!(days > 0f)) return;
         if (Docking.takeDockedTime()) {
+            DockedTime.docked(days);
             if (days >= 0.5f) {
                 log.info(String.format(java.util.Locale.ROOT,
-                        "[MultiSector] %.1f days docked: no income or salaries for them", days));
+                        "[MultiSector] %.1f days docked: counted off this month's income and costs at its end", days));
             }
-            return;
         }
         if (!ready()) return;
         try {

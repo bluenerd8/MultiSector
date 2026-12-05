@@ -95,7 +95,7 @@ final class Docking {
     /**
      * Is the date's jump right now time we spent docked? True while docked, and for the catch-up right after
      * the dialog closes (once, within a few seconds). Docked time is paused for us, as in single player: no
-     * supplies used, and no income or salaries counted ({@link EconomyCatchUp}).
+     * supplies used, and the month's income and costs only for the time we weren't docked ({@link DockedTime}).
      */
     static boolean takeDockedTime() {
         if (current() != null) {

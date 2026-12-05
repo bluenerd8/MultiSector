@@ -109,6 +109,8 @@ public class MultiSectorModPlugin extends BaseModPlugin {
         Global.getSector().addTransientListener(new multisector.sync.HostLeftovers.MonthEnd()); // logs the month's income
         multisector.sync.JointShares.forget();
         Global.getSector().addTransientListener(new multisector.sync.JointShares()); // joint battles' rewards, by damage
+        // A month's money for the time active in it (after the game pays it).
+        Global.getSector().getListenerManager().addListener(new multisector.sync.DockedTime(), true);
         multisector.sync.StoryRewards.forget();
         Global.getSector().addTransientListener(new multisector.sync.StoryRewards()); // trades aren't story rewards
         // Transient plugins aren't saved, but unregister first in case this sector already has one.
