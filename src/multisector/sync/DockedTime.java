@@ -89,7 +89,12 @@ public final class DockedTime implements EconomyTickListener {
 
     // ---------------------------------------------------------------- counting the days
 
-    /** The date is about to jump this many days while our time is paused (before the date changes). */
+    /**
+     * The date is about to jump this many days while our time is paused (before the date changes). Kept as days
+     * paused since the last month's end ({@code days}); what goes past the next month's start is that month's
+     * ({@code next}). No month names: a friend's date is nudged to the host's, sometimes back across a month's
+     * start, and paused days filed under a month's name were then missed at its end (before 0.1.62).
+     */
     static void docked(float days) {
         if (!(days > 0f)) return;
         try {
@@ -100,49 +105,25 @@ public final class DockedTime implements EconomyTickListener {
             startOfMonth(end);
             end.add(Calendar.MONTH, 1);
             float toEnd = Math.max(0f, (end.getTimeInMillis() - now) / DAY_MILLIS);
-            JSONObject st = state(monthKey(now));
+            JSONObject st = state();
             float here = Math.min(days, toEnd);
             st.put("days", st.optDouble("days", 0) + here);
             if (days > here) st.put("next", st.optDouble("next", 0) + (days - here)); // over the month's end
             save(st);
         } catch (Exception e) {
-            log.warn("[MultiSector] couldn't count time docked", e);
+            log.warn("[MultiSector] couldn't count time paused", e);
         }
     }
 
-    /** This month's record: {month, days docked, days carried into the next}. */
-    private static JSONObject state(String month) throws Exception {
+    /** {days paused since the last month's end, days into the next month}. */
+    private static JSONObject state() throws Exception {
         Object o = Global.getSector().getPersistentData().get(KEY);
-        JSONObject st = o instanceof String ? new JSONObject((String) o) : new JSONObject();
-        if (!month.equals(st.optString("month"))) {
-            boolean next = !st.optString("month").isEmpty() && month.equals(st.optString("nextMonth"));
-            double carried = next ? st.optDouble("next", 0) : 0;
-            st = new JSONObject().put("month", month).put("days", carried);
-        }
-        st.put("nextMonth", monthKey(nextMonthStart(month)));
-        return st;
+        JSONObject old = o instanceof String ? new JSONObject((String) o) : new JSONObject();
+        return new JSONObject().put("days", old.optDouble("days", 0)).put("next", old.optDouble("next", 0));
     }
 
     private static void save(JSONObject st) {
         Global.getSector().getPersistentData().put(KEY, st.toString());
-    }
-
-    private static String monthKey(long millis) {
-        GregorianCalendar g = (GregorianCalendar) Global.getSector().getClock().getCal().clone();
-        g.setTimeInMillis(millis);
-        return g.get(Calendar.YEAR) + "-" + g.get(Calendar.MONTH);
-    }
-
-    private static long nextMonthStart(String month) {
-        String[] p = month.split("-");
-        GregorianCalendar g = (GregorianCalendar) Global.getSector().getClock().getCal().clone();
-        g.setTimeInMillis(Global.getSector().getClock().getTimestamp());
-        g.set(Calendar.YEAR, Integer.parseInt(p[0]));
-        g.set(Calendar.DAY_OF_MONTH, 1);
-        g.set(Calendar.MONTH, Integer.parseInt(p[1]));
-        startOfMonth(g);
-        g.add(Calendar.MONTH, 1);
-        return g.getTimeInMillis();
     }
 
     private static void startOfMonth(GregorianCalendar g) {
@@ -151,6 +132,11 @@ public final class DockedTime implements EconomyTickListener {
         g.set(Calendar.MINUTE, 0);
         g.set(Calendar.SECOND, 0);
         g.set(Calendar.MILLISECOND, 0);
+    }
+
+    /** A friend's fresh copy: the paused days in it were the host's. */
+    static void forgetHosts() {
+        Global.getSector().getPersistentData().remove(KEY);
     }
 
     // ---------------------------------------------------------------- the month's end
@@ -168,12 +154,11 @@ public final class DockedTime implements EconomyTickListener {
             GregorianCalendar last = (GregorianCalendar) c.getCal().clone();
             last.setTimeInMillis(c.getTimestamp());
             last.add(Calendar.MONTH, -1);
-            String ended = monthKey(last.getTimeInMillis());
-            Object o = Global.getSector().getPersistentData().get(KEY);
-            JSONObject st = o instanceof String ? new JSONObject((String) o) : new JSONObject();
-            float docked = ended.equals(st.optString("month")) ? (float) st.optDouble("days", 0) : 0f;
-            // What we kept goes on into this month (days over its start), and the rest is done with.
-            save(state(monthKey(c.getTimestamp())));
+            JSONObject st = state();
+            float docked = (float) st.optDouble("days", 0);
+            // The days past this month's start are this month's; the rest is done with.
+            save(new JSONObject().put("days", st.optDouble("next", 0)).put("next", 0));
+            log.info(String.format(Locale.ROOT, "[MultiSector] month's end: %.1f days paused last month", docked));
             if (docked < 0.05f) return;
             float monthDays = last.getActualMaximum(Calendar.DAY_OF_MONTH);
             float keep = Math.max(0f, 1f - Math.min(docked, monthDays) / monthDays);

@@ -150,6 +150,15 @@ final class CharacterImporter {
         return p;
     }
 
+    /**
+     * After the host's commission was ended on this copy (which undoes the standing changes it made): ours, as
+     * the character had it, again. Only in the same world.
+     */
+    static void putBackRelations(JSONObject export) {
+        if (!Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""))) return;
+        new CharacterImporter().relations(export.optJSONObject("relations"));
+    }
+
     /** Your standing with each faction, as you left it in this world. */
     private void relations(JSONObject o) {
         if (o == null) return;

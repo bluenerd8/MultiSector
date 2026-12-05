@@ -369,7 +369,7 @@ public final class Session {
         outbox.add(bb);
     }
 
-    /** Client: ask the host to pause everything, battles included (the pause-everywhere key). */
+    /** Client: ask the host to pause everything, battles excepted (the pause-everywhere key). */
     public void requestPauseEverywhere() {
         if (state != State.CONNECTED) return;
         ByteBuffer bb = Protocol.begin(Protocol.PAUSE_REQUEST, 1);
@@ -1089,7 +1089,7 @@ public final class Session {
                     boolean waited = clock.isHeld();
                     if (how == 2) {
                         if (clock.setPausedEverywhere(conn.id, System.nanoTime())) {
-                            notices.add(conn.name + " paused the game everywhere, battles too (Ctrl+Space resumes).");
+                            notices.add(conn.name + " paused the game everywhere; battles go on (Ctrl+Space resumes).");
                         }
                     } else if (clock.setPaused(p, conn.id, System.nanoTime())) {
                         notices.add(conn.name + (p ? " paused the game." : waited

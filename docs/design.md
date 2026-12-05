@@ -227,7 +227,7 @@ Every player runs the real Starsector simulation on their own copy of the world.
 |---|---|
 | Anyone presses pause on the map | Everyone pauses (`PAUSE_REQUEST` -> host -> clock) |
 | Anyone unpauses | Everyone resumes |
-| Anyone presses Ctrl+Space anywhere: the map, a dialog, market or menu, or a battle | Everything pauses for everyone, battles included, or resumes (section 71). The keyboard is read directly, because dialogs take the normal input. Plain Space would fire while typing. |
+| Anyone presses Ctrl+Space anywhere: the map, a dialog, market or menu, or a battle | Everything pauses for everyone except battles under way, or resumes (section 71). The keyboard is read directly, because dialogs take the normal input. Plain Space would fire while typing. |
 | Someone opens a menu, market or dialog | Only their game pauses. The world clock keeps going, and they catch up after. |
 | Host fast-forwards | Shared clock runs at `campaignSpeedupMult`. Friends are told to fast-forward too; anyone who doesn't gets their date stepped forward. |
 | Friend fast-forwards alone | Disabled: their `campaignSpeedupMult` is set to 1 unless the host is fast-forwarding, so they can't run ahead. (If the engine caches that setting, the 3-hour correction still pulls them back.) |
@@ -1006,7 +1006,7 @@ Also from the 0.1.23 check: the `v0.1.23` tag points at the 0.1.22 commit. 0.1.2
 
 Once, right after the friend's character goes into a fresh copy (`ProfileApplier.markApplied`), `HostLeftovers.clear` does the following:
 - **Income reports:** both start empty (last month keeps its date).
-- **Commission:** ended as a resignation (`endMission`: the rep changes it made are undone).
+- **Commission:** ended as a resignation (`endMission`: the rep changes it made are undone). The friend's own commission (0.1.62, `character.Commission`) travels in their character file (`commission`: faction, and the standing changes it made) and is taken up again on the copy after the host's is ended, in the same world only (Nexerelin's own kind with Nexerelin). Ending the host's moves the friend's freshly restored standing, so that is put back from the character again first (`CharacterImporter.putBackRelations`). A character file from before 0.1.62 has no commission: take it again once.
 - **League membership and Diktat accord:** ended.
 - **Stipend, spacer debt and production contract payments:** their listeners are removed. **Pirate protection:** its listener and script (`HA_CMD.StationKingScript`) are removed.
 - **Production queue:** cleared.
@@ -1524,16 +1524,16 @@ Before, a joint battle's loot, experience and bounties went to the leader alone,
 
 **Not tested in a game yet.** To check: a joint battle where both players do damage. The leader's post-battle screen shows reduced salvage and experience (as with allies), and the joiner gets the notice with credits and experience.
 
-## 71. Pause everywhere: Ctrl+Space, battles included (`PauseEverywhere`)
+## 71. Pause everywhere: Ctrl+Space (`PauseEverywhere`)
 
 Before, Ctrl+Space paused the shared world only from inside a dialog or menu, and no pause ever stopped a battle.
 
 - **The key:** Ctrl+Space, pressed by anyone, anywhere: the map, any dialog or menu, their own battle, a joint battle, or the view of a friend's battle. It pauses everything for everyone, or resumes it if it's already paused that way. Resuming any other way (the map's pause key) ends it too.
 - **How:** the shared clock's pause gains a flag (`ClockState.EVERYWHERE`, 16). The host's clock sets it (`SharedClock.setPausedEverywhere`), and a friend asks for it with `PAUSE_REQUEST` value 2 (an older host takes that as a plain pause). Everything that follows the shared pause on the map already stops.
-- **Battles:** these don't follow the clock, so `JointCombatHook` calls `PauseEverywhere.combatFrame` in every battle during a session. It reads the key, holds the battle paused while the flag is on, and lets it go when it's off (only a battle it paused itself). A battle you pause yourself is paused at once, before the host's clock says so. The battle view of a friend's battle stays truly paused too (it normally runs on at a crawl under the leader's pause). Combat messages say who paused it.
+- **Battles:** these don't follow the clock. `JointCombatHook` calls `PauseEverywhere.combatFrame` in every battle during a session; it reads the key and shows who paused or resumed. (0.1.56–0.1.61 also held the battle paused while the flag was on; see below.)
 - A pause from the map's own pause key is still a map pause: battles go on.
 
-**Not tested in a game yet.** To check: two players, one in a battle. The other presses Ctrl+Space on the map, and the battle stops with "<name> paused the game everywhere". Ctrl+Space in the battle resumes everyone.
+**Changed in 0.1.62: battles are never paused by it.** A battle under way (your own, a joint one, or the view of a friend's) goes on; the key still works from a battle, pausing or resuming the map for everyone, and the battle shows "<name> paused the map everywhere; this battle goes on".
 
 ## 72. Story quests tracked by the host, shown to everyone (`StoryQuests`, `SharedStoryIntel`)
 
@@ -1650,6 +1650,18 @@ Kept here so they aren't lost between test rounds:
 - **Recovery Corp ship prices by fleet points** (asked for, not built): a shop tab can only set one tariff for everything in it, so ships cost the game's own price (their hull value, lowered by each d-mod) plus 50%. A price based on fleet points would need a custom buy dialog from the agent instead of the tab.
 - **The updater:** not yet confirmed by a test report (0.1.2 is installed here; it isn't known whether by the button or by hand).
 - **Mod updates beyond MultiSector:** the launcher can match which mods are enabled, but can't install a mod the host has and the friend doesn't.
+
+**Fix (0.1.62): paused days missed some months.** Paused days were filed under a month's name and looked up by the ended month's name at its end. A friend's date is nudged to the host's, sometimes back across a month's start, so some months' days sat under another name: no correction and no message that month (seen about every other month on both friends' logs). Now it's a running count since the last month's end (`days`), with what a pause carries past the next month's start in `next`; every month's end logs "month's end: N days paused last month". A friend's fresh copy also started with the host's count; `HostLeftovers` clears it now.
+
+### Test results (5 Dec, players' report)
+
+- **Works:** quicksave/quickload keys and the main-menu label (section 52); the updater (error messages not seen yet); friends' homeworlds (59); fleet moving in menus, at least docking (60); friends' storage (0.1.25); the host's income taken out of friends' copies (0.1.25); respawn choices; Recovery Corp; paused-time proration, at least its message (0.1.59/0.1.60); commission stipend after menus (69).
+- **Probably works, not confirmed:** pirate and Pather bases from the host (62). Story quests already in the host's save show on every game (0.1.58).
+- **The host loading an older save (48):** not tested; joining a different save is refused now, which covers most of it.
+- **A character picked on a new PC, or one already in use (48):** not tested; everyone gets straight into their own character so far.
+- **Battle view effects (58), partly:** works for most ships. **Bug:** the Apex Aizawa's (relic dreadnought, `apex_ins_capital`) missiles (`apex_ins_missile`, Apex's own missile AI) don't show on the joiner's view, though they still hit. 0.1.62: the view made shots only by the weapon (`spawnProjectile` with the weapon id) and showed nothing, silently, when that failed; now it tries the weapon's projectile or missile spec next (`showShot`), and logs once per weapon which way worked, or why neither did. Cause not confirmed: check the joiner's log for "battle view: ... apex_ins_missile".
+- **"Charged several times" / message missing (69/0.1.59):** one charge per month end in the logs, but the paused-time correction was skipped about every other month (fixed in 0.1.62, above).
+- **Not tested:** several fleets in a friend's battle and locks answered in combat (0.1.57); the "by" label on story quests (0.1.58); crash logs (0.1.61, a "Fatal: null" may still occur); commission carried over and Ctrl+Space not pausing battles (0.1.62); "Restore character..." (48); stations in the battle view (61); person bounties from the host (36); rewards by damage (70); the shared story and its quests, rewards, experience and driver (66, 72-75); Nexerelin phase 2 (39).
 
 ### Pitched for 0.1.3 (agreed to note, not built)
 

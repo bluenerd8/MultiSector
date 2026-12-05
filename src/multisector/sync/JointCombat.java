@@ -2478,8 +2478,7 @@ final class JointCombat {
             boolean commandMap = ui != null && ui.isShowingCommandUI();
             if (deploying) {
                 if (!engine.isPaused()) engine.setPaused(true);
-            } else if (engine.isPaused() && (commandMap || !engine.isUIShowingDialog())
-                    && !PauseEverywhere.isOn(Session.get())) { // Ctrl+Space: stopped for real, like everyone
+            } else if (engine.isPaused() && (commandMap || !engine.isUIShowingDialog())) {
                 engine.setPaused(false);
             }
         }
@@ -2618,13 +2617,9 @@ final class JointCombat {
                 w.setCurrAngle(shot[1]);
                 flash(ship, w, shot[1]);
                 for (int k = 0; k < Math.min((int) shot[2], 8); k++) {
-                    try {
-                        Vector2f from = w.getFirePoint(0) != null ? w.getFirePoint(0) : w.getLocation();
-                        if (from == null) break;
-                        engine.spawnProjectile(ship, w, w.getId(), new Vector2f(from), shot[1], new Vector2f(ship.getVelocity()));
-                    } catch (RuntimeException e) {
-                        break; // a weapon that can't be spawned this way: no shot shown
-                    }
+                    Vector2f from = w.getFirePoint(0) != null ? w.getFirePoint(0) : w.getLocation();
+                    if (from == null) break;
+                    if (!showShot(ship, w, from, shot[1])) break; // a weapon whose shots can't be made here
                 }
             }
             sh.shotsDue.clear();
@@ -2635,6 +2630,50 @@ final class JointCombat {
             Set<Integer> beaming = new HashSet<Integer>();
             if (fresh) for (int i = 0; i < sh.fireIdx.length; i++) if (sh.fireBeam[i]) beaming.add(sh.fireIdx[i]);
             for (int i = 0; i < weapons.size(); i++) if (!beaming.contains(i)) weapons.get(i).setForceNoFireOneFrame(true);
+        }
+
+        /** Weapons whose shots couldn't be made here (said once each in the log). */
+        private final Set<String> shotFailed = new HashSet<String>();
+
+        /**
+         * One of the leader's shots, made here (it flies and hits, nothing takes damage). By the weapon, as the
+         * game fires it; failing that, by the weapon's projectile or missile itself (some mods' missiles, such as
+         * Apex's relic missiles, didn't show at all). False if neither works.
+         */
+        private boolean showShot(ShipAPI ship, WeaponAPI w, Vector2f from, float angle) {
+            RuntimeException err = null;
+            Object made = null;
+            try {
+                made = engine.spawnProjectile(ship, w, w.getId(), new Vector2f(from), angle, new Vector2f(ship.getVelocity()));
+            } catch (RuntimeException e) {
+                err = e;
+            }
+            if (made != null) return true;
+            String proj = null;
+            try {
+                Object spec = w.getSpec() == null ? null : w.getSpec().getProjectileSpec();
+                if (spec instanceof com.fs.starfarer.api.loading.ProjectileSpecAPI) {
+                    proj = ((com.fs.starfarer.api.loading.ProjectileSpecAPI) spec).getId();
+                } else if (spec instanceof com.fs.starfarer.api.loading.MissileSpecAPI
+                        && ((com.fs.starfarer.api.loading.MissileSpecAPI) spec).getHullSpec() != null) {
+                    proj = ((com.fs.starfarer.api.loading.MissileSpecAPI) spec).getHullSpec().getHullId();
+                }
+                if (proj != null) {
+                    made = engine.spawnProjectile(ship, w, w.getId(), proj, new Vector2f(from), angle,
+                            new Vector2f(ship.getVelocity()));
+                }
+            } catch (RuntimeException e) {
+                if (err == null) err = e;
+            }
+            if (shotFailed.add(w.getId())) {
+                if (made != null) {
+                    log.info("[MultiSector] battle view: " + w.getId() + "'s shots made from its projectile " + proj
+                            + " (the weapon's own way gave none" + (err == null ? ")" : ": " + err + ")"));
+                } else {
+                    log.warn("[MultiSector] battle view: can't show " + w.getId() + "'s shots (projectile " + proj + ")", err);
+                }
+            }
+            return made != null;
         }
 
         // ------------------------------------------------ effects from the leader's game

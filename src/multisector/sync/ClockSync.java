@@ -414,7 +414,7 @@ public class ClockSync implements EveryFrameScript {
 
     /**
      * Ctrl+Space anywhere (the map, a dialog, market or menu; in combat, {@link PauseEverywhere}) pauses
-     * everything for everyone, battles included, or resumes it. The game routes input to the open dialog, so the
+     * the shared game for everyone (battles go on), or resumes it. The game routes input to the open dialog, so the
      * keyboard is read directly. Plain Space would fire while typing a ship name, so it needs Ctrl.
      */
     private void dialogPauseKey(Session session) {
@@ -424,7 +424,7 @@ public class ClockSync implements EveryFrameScript {
         keyWasDown = down;
         if (!pressed) return;
         boolean pause = PauseEverywhere.toggle(session);
-        String text = pause ? "Paused everything for everyone, battles too (Ctrl+Space resumes)."
+        String text = pause ? "Paused the game for everyone; battles go on (Ctrl+Space resumes)."
                 : "Resumed the game for everyone.";
         CampaignUIAPI ui = Global.getSector().getCampaignUI();
         if (ui != null && ui.getCurrentInteractionDialog() != null) {

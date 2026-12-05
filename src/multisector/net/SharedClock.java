@@ -119,7 +119,7 @@ public final class SharedClock {
         return true;
     }
 
-    /** The pause-everywhere key: paused for everyone, battles included. False if it already was. */
+    /** The pause-everywhere key: paused for everyone (battles go on). False if it already was. */
     public synchronized boolean setPausedEverywhere(int by, long nanos) {
         if (paused && everywhere) return false;
         if (!paused) reanchor(nanos);

@@ -40,6 +40,18 @@ public final class Nex {
         }
     }
 
+    /** A new commission as Nexerelin makes them (its own kind), or null without Nexerelin. */
+    public static com.fs.starfarer.api.impl.campaign.intel.FactionCommissionIntel newCommission(
+            com.fs.starfarer.api.campaign.FactionAPI f) {
+        if (!enabled()) return null;
+        try {
+            return NexBridge.newCommission(f);
+        } catch (Throwable t) {
+            log.warn("[MultiSector] couldn't make Nexerelin's kind of commission; the game's instead", t);
+            return null;
+        }
+    }
+
     // ---- war fleets (phase 2): Nexerelin's invasions, raids and the like, shown and fought everywhere
 
     private static boolean warBroken;

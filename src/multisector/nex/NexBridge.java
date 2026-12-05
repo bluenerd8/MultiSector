@@ -41,6 +41,10 @@ final class NexBridge {
     private NexBridge() {
     }
 
+    static com.fs.starfarer.api.impl.campaign.intel.FactionCommissionIntel newCommission(FactionAPI f) {
+        return new exerelin.campaign.intel.Nex_FactionCommissionIntel(f);
+    }
+
     /**
      * A friend's game, connected: Nexerelin's world decisions are the host's. Its planners here stand down
      * (invasions and raids, diplomacy and alliances, NPC agents, colony expeditions, the strategic AI, NPC

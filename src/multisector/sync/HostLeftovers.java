@@ -68,6 +68,11 @@ public final class HostLeftovers {
             log.warn("[MultiSector] couldn't empty the host's income report", e);
         }
         try {
+            DockedTime.forgetHosts(); // the host's paused days this month, not ours
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't clear the host's paused days", e);
+        }
+        try {
             FactionCommissionIntel ci = Misc.getCommissionIntel();
             if (ci != null) {
                 String f = ci.getFactionForUIColors() == null ? "?" : ci.getFactionForUIColors().getDisplayName();
