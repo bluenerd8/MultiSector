@@ -19,9 +19,14 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The chat window (Enter by default): the last lines, a line to type in,
- * Enter sends. Escape or Close shuts it. Lines also show in the game's
+ * The chat window (Enter by default): the last lines, a line to type in.
+ * Enter (or Send) sends the line and closes the window, as in most games;
+ * Escape or Close shuts it without sending. Lines also show in the game's
  * message list, so the window is only needed to talk.
+ *
+ * <p>Before 0.2.2 Enter often did nothing: the text field (or the window's
+ * own confirm key) took the key first, and the window skipped any key
+ * already taken. Now every way of pressing Enter sends, once.
  */
 public final class ChatWindow extends BaseCustomDialogDelegate implements DialogHost.Window {
 
@@ -61,7 +66,7 @@ public final class ChatWindow extends BaseCustomDialogDelegate implements Dialog
     public void createCustomDialog(CustomPanelAPI panel, CustomDialogCallback callback) {
         this.panel = panel;
         TooltipMakerAPI input = panel.createUIElement(WIDTH, INPUT_H, false);
-        input.addPara(Session.get().isActive() ? "Type, then Enter to send to everyone." : "Not in a session: nobody will hear.",
+        input.addPara(Session.get().isActive() ? "Type, then Enter to send to everyone (Esc closes)." : "Not in a session: nobody will hear.",
                 Misc.getGrayColor(), 0f);
         field = input.addTextField(WIDTH - 20f, 6f);
         field.setMaxChars(300);
@@ -98,33 +103,49 @@ public final class ChatWindow extends BaseCustomDialogDelegate implements Dialog
         }
     }
 
+    /** Sends what's typed, once (the field is emptied). */
     private void send() {
         if (field == null) return;
         String text = field.getText();
         if (text == null || text.trim().isEmpty()) return;
-        Social.say(text);
         field.setText("");
-        buildHistory();
-        field.grabFocus();
+        Social.say(text);
+    }
+
+    private boolean closed;
+
+    /** Sends what's typed, then closes. */
+    private void sendAndClose() {
+        send();
+        if (closed) return;
+        closed = true;
+        if (host != null) host.dismiss();
     }
 
     @Override
     public boolean hasCancelButton() {
-        return false;
+        return true;
     }
 
     @Override
     public String getConfirmText() {
+        return "Send";
+    }
+
+    @Override
+    public String getCancelText() {
         return "Close";
     }
 
     @Override
     public void customDialogConfirm() {
-        if (host != null) host.dismiss();
+        sendAndClose(); // the Send button, or the window's own Enter
     }
 
     @Override
     public void customDialogCancel() {
+        if (closed) return;
+        closed = true;
         if (host != null) host.dismiss();
     }
 
@@ -137,11 +158,13 @@ public final class ChatWindow extends BaseCustomDialogDelegate implements Dialog
         @Override
         public void processInput(List<InputEventAPI> events) {
             for (InputEventAPI e : events) {
-                if (e.isConsumed() || !e.isKeyDownEvent()) continue;
+                // Taken or not: the text field takes Enter as well, and the line still has to go.
+                if (!e.isKeyDownEvent() || e.isRepeat()) continue;
                 int k = e.getEventValue();
                 if (k == Keyboard.KEY_RETURN || k == Keyboard.KEY_NUMPADENTER) {
-                    e.consume();
-                    send();
+                    if (!e.isConsumed()) e.consume();
+                    sendAndClose();
+                    return;
                 }
             }
         }
