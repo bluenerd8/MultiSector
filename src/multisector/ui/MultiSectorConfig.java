@@ -48,6 +48,9 @@ public final class MultiSectorConfig {
     private static boolean nexerelinFromHost = true;
     private static boolean protectOfflineColonies = true;
     private static boolean shareFactionRelations = true;
+    private static boolean shareStoryRewards = true;
+    private static boolean shareStoryProgress = true;
+    private static long hostSettingsReadAt;
     private static int hudHotkey = Keyboard.KEY_F7;
     private static String hudHotkeyName = "F7";
     private static int chatHotkey = Keyboard.KEY_RETURN;
@@ -111,6 +114,8 @@ public final class MultiSectorConfig {
             nexerelinFromHost = json.optBoolean("nexerelinFromHost", true);
             protectOfflineColonies = json.optBoolean("protectOfflineColonies", true);
             shareFactionRelations = json.optBoolean("shareFactionRelations", true);
+            shareStoryRewards = json.optBoolean("shareStoryRewards", true);
+            shareStoryProgress = json.optBoolean("shareStoryProgress", true);
             int[] ck = key(json.optString("chatHotkey", "ENTER"), Keyboard.KEY_RETURN);
             chatHotkey = ck[0];
             chatHotkeyName = chatHotkey == Keyboard.KEY_RETURN ? "Enter" : Keyboard.getKeyName(chatHotkey);
@@ -212,6 +217,7 @@ public final class MultiSectorConfig {
             String t = Global.getSettings().readTextFileFromCommon(multisector.net.NetConfig.HOST_SETTINGS_FILE);
             if (t == null || t.trim().isEmpty()) return;
             JSONObject j = new JSONObject(t);
+            if (j.has("shareStoryRewards")) shareStoryRewards = j.optBoolean("shareStoryRewards", shareStoryRewards);
             // Avoiding claimed systems isn't the launcher's to change: only multisector.json.
             String nb = j.optString("friendHomeworldNeighbours", "");
             if (nb.equals("emptyOnly") || nb.equals("emptyFirst") || nb.equals("allow")) friendHomeworldNeighbours = nb;
@@ -227,6 +233,19 @@ public final class MultiSectorConfig {
             Global.getLogger(MultiSectorConfig.class).warn("[MultiSector] the launcher's host settings couldn't be read: " + e);
         }
     }
+
+    /** The launcher's host settings again, at most every 10 seconds (the host's own game, while hosting). */
+    public static void refreshHostSettingsSoon(long nanos) {
+        if (nanos - hostSettingsReadAt < 10_000_000_000L && hostSettingsReadAt != 0) return;
+        hostSettingsReadAt = nanos;
+        refreshHostSettings();
+    }
+
+    /** Host: once a big story is finished, every other player may claim its final reward once (players window). */
+    public static boolean isShareStoryRewards() { return shareStoryRewards; }
+
+    /** One story for everyone: the flags the game's story quests run on are kept the same on every game (StoryFlags). */
+    public static boolean isShareStoryProgress() { return shareStoryProgress; }
 
     /** Host: friends' own-faction homeworlds stay out of systems a faction claims (last resort only). */
     public static boolean isFriendHomeworldAvoidClaimed() { return friendHomeworldAvoidClaimed; }

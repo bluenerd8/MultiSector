@@ -412,30 +412,18 @@ public class ClockSync implements EveryFrameScript {
     private boolean keyWasDown;
 
     /**
-     * Ctrl+Space inside a dialog, market or menu pauses or resumes the shared
-     * world for everyone. (On the map, the game's own pause key already does.)
-     * The game routes input to the open dialog, so the keyboard is read
-     * directly. Plain Space would fire while typing a ship name, so it
-     * needs Ctrl.
+     * Ctrl+Space anywhere (the map, a dialog, market or menu; in combat, {@link PauseEverywhere}) pauses
+     * everything for everyone, battles included, or resumes it. The game routes input to the open dialog, so the
+     * keyboard is read directly. Plain Space would fire while typing a ship name, so it needs Ctrl.
      */
     private void dialogPauseKey(Session session) {
         boolean ctrl = Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
         boolean down = ctrl && Keyboard.isKeyDown(Keyboard.KEY_SPACE);
         boolean pressed = down && !keyWasDown;
         keyWasDown = down;
-        if (!pressed || isMapView()) return;
-
-        boolean pause;
-        if (session.getState() == Session.State.HOSTING) {
-            SharedClock clock = session.getSharedClock();
-            pause = clock.isRunning();
-            clock.setPaused(pause, session.getMyId(), System.nanoTime());
-        } else {
-            ClockState.Received r = session.getRemoteClock();
-            pause = r == null || !r.state.isStopped();
-            session.requestPause(pause);
-        }
-        String text = pause ? "Paused the game for everyone (Ctrl+Space resumes)."
+        if (!pressed) return;
+        boolean pause = PauseEverywhere.toggle(session);
+        String text = pause ? "Paused everything for everyone, battles too (Ctrl+Space resumes)."
                 : "Resumed the game for everyone.";
         CampaignUIAPI ui = Global.getSector().getCampaignUI();
         if (ui != null && ui.getCurrentInteractionDialog() != null) {

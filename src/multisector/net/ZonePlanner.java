@@ -25,6 +25,10 @@ import java.util.Set;
  *     one who has been in hyperspace the longest. A player joins a group
  *     within {@link #JOIN} units of its owner and leaves it beyond
  *     {@link #LEAVE}, so walking along the edge doesn't flip back and forth.</li>
+ * <li><b>Big events:</b> while a big event plays out on a player's game in a
+ *     system (a blockade or raid aimed at their colony, the Diktat's civil
+ *     war), that player owns the system whenever they're in it, before the
+ *     rules above ({@link #setStage}).</li>
  * </ul>
  *
  * Not thread-safe: the host's sync thread is its only user.
@@ -39,6 +43,46 @@ public final class ZonePlanner {
     private final Map<Integer, String> lastLocation = new HashMap<Integer, String>();
     private final Map<Integer, Long> arrived = new HashMap<Integer, Long>();
     private Map<Integer, Integer> follows = Collections.emptyMap();
+
+    /** A stage claim lapses this long after it was last said (it's said every few seconds while it lasts). */
+    private static final long STAGE_NANOS = 20_000_000_000L;
+    /** Player id -> {location id, said at}: where a big event of theirs plays out. Set from the game thread. */
+    private static final Map<Integer, Object[]> stages = new java.util.concurrent.ConcurrentHashMap<Integer, Object[]>();
+
+    /** A big event of this player's plays out in this location now (empty: none). */
+    public static void setStage(int player, String location) {
+        setStage(player, location, 1);
+    }
+
+    /**
+     * As above, with how closely it's theirs: 2 for the player driving a story quest there (the last to move it
+     * on), 1 for anyone a big event happens around. The closest runs the place; among equals, the first there.
+     */
+    public static void setStage(int player, String location, int priority) {
+        if (location == null || location.isEmpty()) stages.remove(player);
+        else stages.put(player, new Object[]{location, System.nanoTime(), priority});
+    }
+
+    public static void clearStages() {
+        stages.clear();
+    }
+
+    /** The player here whose big event this most is (a story quest's driver first), else the first there. */
+    private static Integer stageHolder(List<FleetState> here) {
+        long t = System.nanoTime();
+        Integer best = null;
+        int bestPri = 0;
+        for (FleetState s : here) { // in arrival order: a later one only wins with a closer claim
+            Object[] st = stages.get(s.playerId);
+            if (st == null || !s.location.equals(st[0]) || t - (Long) st[1] >= STAGE_NANOS) continue;
+            int pri = st.length > 2 ? (Integer) st[2] : 1;
+            if (best == null || pri > bestPri) {
+                best = s.playerId;
+                bestPri = pri;
+            }
+        }
+        return best;
+    }
 
     /**
      * The new plan, from every player's latest fleet state (players with no
@@ -79,8 +123,9 @@ public final class ZonePlanner {
     private void planSystem(List<FleetState> here, Map<Integer, Integer> next) {
         Set<Integer> ids = new HashSet<Integer>();
         for (FleetState s : here) ids.add(s.playerId);
-        Integer owner = null;
+        Integer owner = stageHolder(here); // a big event's player runs its place
         for (FleetState s : here) { // in arrival order
+            if (owner != null) break;
             Integer prev = follows.get(s.playerId);
             if (prev != null && ids.contains(prev) && prev.equals(follows.get(prev))) {
                 owner = prev;
@@ -171,5 +216,6 @@ public final class ZonePlanner {
         lastLocation.clear();
         arrived.clear();
         follows = Collections.emptyMap();
+        stages.clear();
     }
 }

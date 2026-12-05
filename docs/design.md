@@ -227,7 +227,7 @@ Every player runs the real Starsector simulation on their own copy of the world.
 |---|---|
 | Anyone presses pause on the map | Everyone pauses (`PAUSE_REQUEST` -> host -> clock) |
 | Anyone unpauses | Everyone resumes |
-| Anyone presses Ctrl+Space inside a dialog, market or menu | Everyone pauses or resumes. The keyboard is read directly, because dialogs take the normal input. Plain Space would fire while typing. |
+| Anyone presses Ctrl+Space anywhere: the map, a dialog, market or menu, or a battle | Everything pauses for everyone, battles included, or resumes (section 71). The keyboard is read directly, because dialogs take the normal input. Plain Space would fire while typing. |
 | Someone opens a menu, market or dialog | Only their game pauses. The world clock keeps going, and they catch up after. |
 | Host fast-forwards | Shared clock runs at `campaignSpeedupMult`. Friends are told to fast-forward too; anyone who doesn't gets their date stepped forward. |
 | Friend fast-forwards alone | Disabled: their `campaignSpeedupMult` is set to 1 unless the host is fast-forwarding, so they can't run ahead. (If the engine caches that setting, the 3-hour correction still pulls them back.) |
@@ -475,7 +475,7 @@ Both players sit in dialogs meanwhile, so neither fleet moves.
 ### Not yet
 
 - **Piloting your own ship** in someone else's battle. That's what the Co-op mod gets from screen sharing. Here it would need the battle running (or at least shown) on both games, with controls sent across: a project of its own.
-- **Loot and experience** go to the leader, as with any allied fleet. Reputation effects with the enemy's faction apply to the leader only.
+- **Loot and experience are shared by damage done**, the game's own way with allies (`JointShares`, section 70). Reputation effects with the enemy's faction apply to the leader only.
 
 ## 20. Battle view, piloting, and more of the world shared
 
@@ -571,7 +571,7 @@ From testing 0.0.35:
 What changed:
 - **The view's ships have a proper fleet record.** A member in no fleet has no readiness on its record (the command map reads it there, not the ship's combat readiness), so it shows as mothballed and can't be commanded or flown. Each view ship is now added to a view fleet (one per side and whose), its record's readiness is set from the leader's announcement (`cship` carries `cr`), and kept in step with the stream.
 - **The joiner chooses what deploys.** The view keeps the joiner's real fleet in its reserves (and nothing else), so the deployment panel and the command map's Deploy list their own ships. A ship they deploy holds still in the view (damage-immune, controls blocked). The view sends `cdeploy` with its id and position. The leader spawns exactly that ship there, and announces it with `real` (the joiner's member id); the view adopts its held ship as that one instead of making another. Nothing else of the joiner's deploys. A view with nothing in reserve (no panel) falls back to bringing everything in.
-- **Independent command.** On the leader's game the joiner's ships are allies again, so the leader can neither command nor fly them. The joiner commands them from the view's command map: every 0.5 s the view reads its task manager's assignment for each of their ships (type, and target ship or location) and sends any change (`corders`, and the full set every 3 s). The leader gives each order through the ally task manager (`createAssignment` on the target ship, an objective within 400 units, or a waypoint, then `giveAssignment`). It re-gives an order the ally AI replaced, at most every 3 s per ship. Ships the joiner hasn't ordered follow the ally AI. A full retreat in the view orders their ships out. The view has no battle objectives, so orders to capture them can't be given from it yet.
+- **Independent command.** On the leader's game the joiner's ships are allies again, so the leader can neither command nor fly them. The joiner commands them from the view's command map: every 0.5 s the view reads its task manager's assignment for each of their ships (type, and target ship or location) and sends any change (`corders`, and the full set every 3 s). The leader gives each order through the ally task manager (`createAssignment` on the target ship, an objective within 400 units, or a waypoint, then `giveAssignment`). It re-gives an order the ally AI replaced, at most every 3 s per ship. Ships the joiner hasn't ordered follow the ally AI. An order the joiner takes back comes off the ship on the leader's game too (`cancelDirectOrdersForMember2`); before, the ship kept it for the rest of the battle. Both sides log orders now: the joiner "our orders here, sent to the leader", the leader "<name>'s orders: ...", "gave <name>'s order X to <ship>" and "took back their order for <ship>". A full retreat in the view orders their ships out. The view has no battle objectives, so orders to capture them can't be given from it yet.
 - **Transfer command.** Taking the helm of another of their ships in the view sends `cpilot`. The leader moves `RemotePilot` to that ship and gives the previous one its AI back.
 - **Rings.** Each player's ships get a ring in their colour, drawn in world space (`renderInWorldCoords`), as well as the glow. The view rings the leader's ships and other joiners' ships, but not your own.
 - `PROTOCOL_VERSION` 17.
@@ -928,6 +928,7 @@ World postings are the host's; a player's own missions (bar, contacts) stay thei
 - **The host's bounties on a friend's game.** One that came with the save (same person or fleet id) gets the host's days. One it doesn't have is built: the host's captain (same person id) commanding the host's fleet (same fleet id, same ships, officers and damage) at the hideout, made important and neutral or pirate like the game's, and shown as `HostBountyIntel`. The game's own `PersonBountyIntel` can't be used: its person, fleet, faction and hideout are private with no setters. `HostBountyIntel` looks and pays like it (title, posting text, hideout rumour, partial ship list, reward and reputation), with a line saying it's the host's.
 - **The same fleet everywhere.** Because the copy has the host's fleet id, the NPC fleet sync treats it like a fleet from the save: a friend following the host steers it as the host's; a friend who owns the system shows it, and a host following them steers its own. Claiming it keeps its captain (above).
 - **Who wins:** `BountyClaims`, as for the save's bounties, now also for `HostBountyIntel`. The first win is paid on the winner's game and ends it everywhere else, with "Bounty claimed by ...". On the host, each claim counts toward the bounty level (`reportSuccess`), so bounties grow with the group. A bounty the host no longer lists (timed out, or ended there) ends on the friend's game too, unless its fleet is in a battle or dialog there; then it's tried again on the next list.
+- **Not out of time mid-fight.** The game only keeps a bounty going past its days while its target is where the player is, and the host's timer, the one that counts, is usually somewhere else. Every friend says which targets it's engaged with every 5 s (`{"e":"world","w":"pbengaged","f":[fleet ids]}`). Engaged means: in a battle or dialog with the player, held by a player (`FleetLocks`), taken over for a fight, or shown in another player's battle. The host keeps those bounties, and any its own player is engaged with, at least a day from running out. The host's log says "the bounty on X would run out, but <player> is fighting its target", and the new days go out to everyone at once. A report lasts 30 s, so once the fight is over the bounty runs out on its own. A friend's copy doesn't time out while that friend is engaged with its target either. Not covered: system bounties and base bounties keep their own timers. **Not tested in a game yet.**
 - **Saved** with the friend's world like any intel, so it carries on if they play on offline in that copy. The next fresh copy brings the host's own.
 - Off (`sharePersonBounties: false`, or a host with it off): each game's own bounties as before.
 
@@ -1316,7 +1317,7 @@ The game's Esc menu (a panel in `com.fs.starfarer.campaign.save`, no API) has Sa
 **Now:**
 - **Mods' systems of the self-contained kinds run in the view.** These are the `FORCIBLE_SYSTEMS` types (stat, engine, shield, reload, phase cloak). Teleports, drones and weapon systems are still never switched on, whoever made them. Setting: `viewModSystems` (default true).
 - **The risk is a crash mid-battle,** inside the engine's update where nothing can catch it. `ViewSystems` keeps a common file (`multisector_view_systems`). A mod system is written there as "trying" before it's first switched on, and moves to "ok" after 3 s of the view running. At the next game start, anything still "trying" means the game went down with it: it goes on the "bad" list and is shown without switching on from then on (logged). Deleting the file retries everything.
-- **A target first.** Some mods' "stat" systems assume what the AI always has when it uses them: a target ship. Apex's bifurcator (`ApexBifurcator.kt:129`, `target!!`) crashed a joiner's game the first time the view switched it on, because the stream doesn't say whom a ship aims at. Before a mod's system is switched on, a ship with no live enemy target is given the nearest enemy ship, and its mouse target and the AI's `SYSTEM_TARGET_COORDS` are pointed there. With no enemy left, the system isn't switched on.
+- **A target first.** Some mods' "stat" systems assume what the AI always has when it uses them: a target ship. Apex's bifurcator (`ApexBifurcator.kt:129`, `target!!`) crashed a joiner's game the first time the view switched it on, because the view ignored the target the leader sends with every system use (`csys`) for systems it switches on from the stream. Now that target is always applied. Before a mod's system is switched on, a ship still with no live enemy target (the `csys` not here yet) is given the nearest enemy ship, and its mouse target and the AI's `SYSTEM_TARGET_COORDS` are pointed there. With no enemy left, the system isn't switched on.
 - **Still not possible:** a mod system that only works for the player's own ship (reads `getPlayerShip`, or player input directly) still does nothing on the leader's game, where a joiner's ship is an allied one.
 
 ## 58. Saving gaps closed; the battle view's objectives and effects
@@ -1424,6 +1425,171 @@ Asked for: when a player fights, everyone else in the system should see it as th
 - Older versions send no sides, so they show nothing (everyone runs the same version anyway).
 - **Known gap, not new:** when a friend starts a fight against the owner's fleet, the game also pulls in other fleets within 500 of it on the friend's game. Only the fleet they clicked is held and reported to the owner, so ships those extra fleets lose aren't taken off on the owner's game. They are shown in the battle here.
 
+## 66. One sector story: shared progress, the world changes once, rewards for everyone
+
+Asked for: the sector's big quests and events change the world once, without being repeated or redone, and the story is one story for every player. A host setting lets everyone else claim a finished story's final reward, from the players window (F6).
+
+- **Shared progress (`StoryFlags`, `shareStoryProgress`, default on).** The game's story quests run on sector memory flags (`setStageOnGlobalFlag`). Flags starting with these prefixes are kept the same on every game:
+  - Galatia Academy: `$ga`, `$GAATG`;
+  - the Diktat: `$sd`, `$askonia`, `$sindrianDiktat`;
+  - Luddic stories and A New Hope: `$bffi_`, `$lke_`, `$lpp_`, `$locr`, `$anh_`;
+  - the planetkiller, Kanta and the Sword of Eventide: `$pk_`, `$affk_`, `$soe_`;
+  - gate scanning: `$canScanGates`, `$numGatesScanned`.
+
+  Each game scans them every 2 s and sends what it set or changed ("storyflags"). The host relays them and every game sets them. Values are booleans, numbers and strings, kept with their type. They are only ever set, never removed, so progress can't go back. A quest finished by anyone is finished for everyone, so the game doesn't offer it again. Every 60 s the host sends all of them, for anyone who missed some. Not shared: `$gatesActive` and `$playerCanUseGates`, which in the game mean "has a working Janus Device" (each player's own).
+- **The world changes once (`WorldStory`).** Each big story has a "finished" flag:
+  - At the Gates: `$gaATG_missionCompleted`;
+  - Project Ziggurat: `$gaPZ_missionCompleted`;
+  - Recover a Planetkiller: `$pk_missionCompleted`;
+  - the Diktat's civil war: `$askoniaStandoffCompleted`.
+
+  A game where one turns on sends "storydone", with what the world is like after it. The host keeps one marker per story in its save (`multisector_stories` in persistent data): who, when, the outcome, and who has had the reward.
+
+  The first finish sets the marker. If the finish came from a friend, the host applies the outcome and tells everyone. Friends apply an outcome once: only stories finished since they joined, since their copy has the older ones already.
+
+  A later finish changes nothing. That game is put back as the first left it (the host's guard too), and the player is counted as having had the reward. A finished flag that arrives with someone else's progress isn't counted as ours. A local finish waits 8 s for that before it's sent.
+- **The civil war's outcome:** in Askonia, every world's faction, or decivilized; Sindria's and the others' military industries (high command, military base, patrol HQ); the war's flags (`$sdse_hectorWon` / `$sdse_achillesWon`, `$sindrianDiktatCollapsed`, `$cadenBlowsUpSindria`); the Diktat's, the reformers' and the Lion's Guard's relations with every NPC faction; and, if Achilles won, the Diktat's new look, the Lion's Guard ships and the gigacannon, as `SDResolution` does it. Factions change through `SDResolution.changeFaction` (the game's own: submarkets, station). A decivilized world isn't brought back.
+- **Rewards for everyone (`shareStoryRewards`, host, default on).** The launcher's Host settings tab has a checkbox, written to the host settings file and read again every 10 s; it's also in `multisector.json`. The players window (F6) has a "Sector story" section: each finished story, who finished it and when, and **Claim <reward>** if you haven't had it. The rewards are:
+  - At the Gates: the Janus Device;
+  - Project Ziggurat: a Ziggurat (`ziggurat_Experimental`);
+  - Recover a Planetkiller: the planetkiller item;
+  - the civil war: none (the game gives none).
+
+  A claim goes to the host ("storyclaim"), which checks the setting and whether that player has had it (by player name). It records the claim and sends the markers, and the claimer's game then gives the reward. With the setting off, the window says rewards are kept to whoever finished, and a waiting claim is dropped.
+- **Whose place it is (`ZonePlanner.setStage`).** While a big event plays out on a player's game somewhere, that player owns that system whenever they're in it, before the usual first-arrival rule:
+  - a player-targeted blockade or raid (any `GenericRaidFGI` with `isPlayerTargeted`, fleets spawned) in a system with their colony;
+  - the civil war's standoff (`$askoniaStandoff` until `$askoniaStandoffCompleted`), in Askonia.
+
+  Each game says it every 5 s ("stage"); a claim lapses after 20 s. When it ends, the player stays owner until they leave (no extra swap).
+
+**Not tested in a game yet.** Known limits of this first version:
+- A quest's intel only exists on the games that started it (or had it in their copy). Others' quest stages advance when they have the quest, but they don't get the quest itself.
+- A stage's own actions (fleets spawned, a stage's reward) run on every game that has the quest, so both can happen more than once.
+- Story state kept outside sector memory (a person's or a market's memory) isn't shared.
+- Using the planetkiller isn't an outcome yet (it's in the game's dialog rules).
+- A claim answered while the claimer was offline is recorded but not given.
+- A big event's place is only run by its player while they're in it (sharing a system while away is still to do).
+
+## 67. Checkpoints around every battle
+
+Crashes happen most in battles, and the game can't save mid-battle. A friend's character (fleet, cargo, officers, credits, skills) used to be exported only when the host saved (every 10 minutes by default), on a manual save, at the Esc menu and when leaving. So a crash in battle could lose up to 10 minutes, not just the battle.
+
+- **Before:** on the first frame of any campaign battle during a session, whether our own or our view of a friend's (`JointCombatHook`, not simulations or missions), `SessionGuard.battleStarting` exports the character as it goes in: "exported our character (before a battle)". That's the usual world file, which the character chooser uses next time, and it's sent to the host's save as usual (`CharacterVault`).
+- **After:** on the first campaign frame after it, with the result applied ("a battle's result"), and again when back on the map, after salvage and recovery ("back on the map after a battle").
+- A crash in battle now loses only that battle: rejoining brings the character back as it went in.
+- **Not covered:** the host's own world. A crash on the host's game still loses everything since its last save; saving the world before every battle would take seconds each time, and the game won't save with a dialog open.
+
+## 68. Fix: crash on full retreat after joining a battle already going on
+
+hongs (4 Dec) joined an NPC battle in lmso's system (Raiders vs. a Mercantile Convoy, handed over by `FleetLocks.takeOverBattle`) and pressed full retreat. The game crashed: `CombatState.showFullRetreatDialog` reads our side's goal (`getPlayerFleetManager().getGoal()`), and it was null.
+
+- **Why:** the game's fleet dialog clears both goals each time it lists its options. Only "Engage" sets them again. Joining a battle already going on goes straight to "continue into battle", so the battle's setup has no goals. The game patches them only afterwards (`backFromEngagement`'s "failsafe"), but full retreat needs them during the battle. This is the game's own gap, reached through our join of NPC battles.
+- **Fix:** `GoalSafeFleetDialog` (and `multisector.nex.NexGoalSafeFleetDialog` for Nexerelin's dialog, loaded by name) fills in a missing goal right before "continue into battle", as the game's failsafe does: both sides attack. It's logged as "a battle was starting without goals".
+- `NpcInteractionGuard.fleetDialog()` (the dialog after a lock is granted) now opens these. During a session, any fleet of our own world that's already in a battle opens through it too.
+- The goal can't be set in combat itself: it's a private field with no setter, and the game blocks `java.lang.reflect` for mods.
+
+## 69. Fix: monthly income short after time in menus (`EconomyCatchUp`)
+
+A commission's 15,000 stipend paid random, smaller amounts. Colony income, upkeep and salaries were short the same way.
+
+- **How the game pays a month:** in ten economy ticks. Each tick adds a tenth to the monthly report, and the month's end pays what was added. Ticks count time that passes on this game's own map (`ReachEconomyStepper.nextFrame(days)`), not the date.
+- **What went wrong:** the shared clock moves the date forward instead whenever a player is in a menu, docked, catching up after one, or following someone's fast-forward (`ClockAccess.set`/`follow`). The ticks for that time never came, but the month still ended. So each month paid however many tenths happened on the map.
+- **The fix:** before the date jumps forward, the days go into the stepper's own count (through method handles; `Economy.getStepper()` is public). Any tick they were due fires then (`doEndOfStepStuff`), up to the month's ninth. As in the game, the tenth and the payment come when the month changes. A tick fired this way reaches everything that listens for ticks. The economy's own recalculation waits for the next real tick.
+- **Also:** a small correction back (under two days) no longer goes back past the start of the month. The game ends a month whenever the month it sees changes, backwards too, so that paid a second, smaller month.
+- The log says "the date jumped N days: K economy tick(s) it skipped counted now".
+
+**Not tested in a game yet.** To check: hold a commission, spend a good part of a month in markets or dialogs (or as a friend while the host fast-forwards), and the month's stipend is the full amount the commission screen shows.
+
+## 70. Joint battle rewards shared by damage, the game's own way (`JointShares`)
+
+Before, a joint battle's loot, experience and bounties went to the leader alone, however much the joiners did.
+
+- **The game's system:** when the player fights beside allied fleets, the game counts the hull damage each ship did to the enemy, by fleet points (`FleetEncounterContext.computeFPHullDamage`). The player's part of the total (`computePlayerContribFraction`) scales their experience, salvage, loot credits and reputation. It also sets the battle's involvement, which scales system and commission bounties. All of this applies only to a battle that started with allies (`getPlayerSideSnapshot().size() > 1`).
+- **Leader:** a joiner's ships already fight as allies with no fleet in the battle, so the game counts their damage as the allies'. Now each joiner's fleet is added to the battle's list of fleets that started on the player's side. That list is the battle's own (`Battle.getSnapshotSideOne/Two`, a live list), and the only places that read it are this share and two dialog checks that also need allies still in the battle. So the leader gets the share the game gives any player fighting beside allies. The joiners' fleets come off the list once the battle is over.
+- **Joiners:** the leader's game counts the same damage per joiner after each engagement (`reportPlayerEngagement`). Fighters with no fleet are shared among the joiners by their damage. Once the battle is over (the leader's dialog closed), each joiner gets a `share` message with their part:
+  - experience as `gainXP` works it out (enemy losses by fleet points and captain level, ×500, the encounter's difficulty, `xpGainMult`);
+  - for a won battle, loot credits as `generatePlayerLoot` works them out (salvage by fleet points × their part × `salvageValuePerFP` × the average credits fraction × their part again, as the game does).
+
+  Their game adds it and says "Your part of X's battle (N% of the damage): ...". It's paid once per battle.
+- **Not shared:** cargo loot (weapons, fighters, commodities) stays the leader's, cut to their share as the game does. Joiners recover enemy ships from the battle's wreckage (section on spoils) as before. Person bounties pay their full amount to the game that claims them, as the game does with allies. System and commission bounties are scaled for the leader; joiners don't get them yet.
+- **No difficulty scaling:** the enemy isn't made stronger for more players.
+- The leader's log has "X's fleet counts as an ally in this battle" and "the battle's rewards, by damage to the enemy: you N%, X M%". Each joiner's part is logged too.
+
+**Not tested in a game yet.** To check: a joint battle where both players do damage. The leader's post-battle screen shows reduced salvage and experience (as with allies), and the joiner gets the notice with credits and experience.
+
+## 71. Pause everywhere: Ctrl+Space, battles included (`PauseEverywhere`)
+
+Before, Ctrl+Space paused the shared world only from inside a dialog or menu, and no pause ever stopped a battle.
+
+- **The key:** Ctrl+Space, pressed by anyone, anywhere: the map, any dialog or menu, their own battle, a joint battle, or the view of a friend's battle. It pauses everything for everyone, or resumes it if it's already paused that way. Resuming any other way (the map's pause key) ends it too.
+- **How:** the shared clock's pause gains a flag (`ClockState.EVERYWHERE`, 16). The host's clock sets it (`SharedClock.setPausedEverywhere`), and a friend asks for it with `PAUSE_REQUEST` value 2 (an older host takes that as a plain pause). Everything that follows the shared pause on the map already stops.
+- **Battles:** these don't follow the clock, so `JointCombatHook` calls `PauseEverywhere.combatFrame` in every battle during a session. It reads the key, holds the battle paused while the flag is on, and lets it go when it's off (only a battle it paused itself). A battle you pause yourself is paused at once, before the host's clock says so. The battle view of a friend's battle stays truly paused too (it normally runs on at a crawl under the leader's pause). Combat messages say who paused it.
+- A pause from the map's own pause key is still a map pause: battles go on.
+
+**Not tested in a game yet.** To check: two players, one in a battle. The other presses Ctrl+Space on the map, and the battle stops with "<name> paused the game everywhere". Ctrl+Space in the battle resumes everyone.
+
+## 72. Story quests tracked by the host, shown to everyone (`StoryQuests`, `SharedStoryIntel`)
+
+Step 1 of making story quests a sector-wide event. Before, a player who never picked up a story quest got its progress (section 66) but saw nothing of it.
+
+- **Which quests:** the ones the game marks as story missions (`BaseHubMission.setStoryMission`, the "Story" intel tag): the Galatia Academy chain, The Usurpers, Seven Sons and Supreme Executor, the Luddic stories, A New Hope, A Favor for Kanta, Recover a Planetkiller, Sword of Eventide, and mods' story missions built the same way.
+- **Every game** looks at its own story quests every 5 s and tells the host when one starts or moves on (`storyquest`): its name, stage, next-step text, where it's happening (the quest's own map location), whether it's done or failed, and its icon.
+- **The host keeps the record** in its save (`multisector_story_quests`): who started each quest and when, the furthest stage reached (stages are the quest's enum, so a player behind the others doesn't move it back), the last player to move it on, and done stays done. It sends the record to everyone (`storyquests`) when it changes and every minute.
+- **Every player** gets a notice when someone begins one ("X began the story quest ... It's in your intel: anyone can take part"). Each quest also gets a story entry in their intel (`SharedStoryIntel`) showing who started it, the current step, where, and who moved it on last, with a map marker. A game that has the quest itself shows the game's own entry instead.
+- Unchanged: progress itself is still the shared flags (`StoryFlags`), world changes still happen once (`WorldStory`), and rewards are still claimed from F6.
+
+**Step 2, not built:** each game creates the real quest at the group's stage, so everyone has its dialog options and can do steps themselves. It goes one story line at a time, Galatia Academy first, after step 1 and the flags are tested.
+
+**Not tested in a game yet.** To check: one player takes a story quest (for example at the Galatia Academy). The other gets the notice and an entry under Story in their intel, with a marker, and it updates as the first player moves on.
+
+## 73. Any story quest's reward, for everyone to claim (`StoryRewards`)
+
+Section 66 handled three rewards by name. Quests give rewards every which way: The Usurpers adds an Executor or a Lion's Guard Falcon from its own code depending on the choice, others use dialog scripts, and mods do as they like. So nothing hooks the giving; each game watches what the player gains during a story moment.
+
+- **A story moment** is a story flag this game changed, or a story quest's stage moving with no other player's progress arriving at the time. Flags set by `StoryFlags` from another game are marked (`remoteFlag`), so a ship recovered while someone else's progress lands isn't counted.
+- **Before and after:** each second on the map, the fleet's ships and the special items in cargo are noted. A dialog keeps the note from before it opened until it closes. When a story moment ends (its dialog closes, or on the map straight away), what was added is the reward:
+  - new ships, copied exactly (`ShipJson.ship`: loadout, built-in and story mods);
+  - special items (devices, blueprints and the like).
+
+  Left out: credits, experience, reputation and contacts (each player's own); ordinary cargo; anything bought or taken from storage meanwhile (`reportPlayerMarketTransaction`); ships gained in a fleet encounter's dialog (recovered after a battle, not given); and the three rewards `WorldStory` gives by name.
+- **Whose:** the story quest whose stage moved (its name), or else the story flag that changed ("A story event").
+- **The host keeps one per quest stage** in its save (`multisector_story_rewards`), the first one reported. That has the finisher's choice in it: the ship they chose is the ship there is. Anyone else who got it from their own run is marked as having had it. Everyone gets a notice ("X got Executor from The Usurpers. Everyone can claim a copy in F6") and the list (`storyrewards`, on change and every minute).
+- **F6, "Sector story":** "<Quest> gave <name> <reward>", with a Claim button. Same host setting as before (`shareStoryRewards`), once per player, checked by the host (`storyrewardclaim`). The claimer's game builds the copy: ships at full readiness and hull, items into cargo. Anything a mod they lack can't build is named.
+
+**Not tested in a game yet.** To check: finish The Usurpers' ship choice on one game. Its log has "story reward here (The Usurpers): Executor ...", everyone gets the notice, and another player claims a copy in F6.
+
+## 74. Completion experience for everyone who took part (`StoryQuests`)
+
+The rule for a story quest:
+
+| | Non-participants | Participants | Finisher |
+|---|---|---|---|
+| The big reward (F6 copy) | yes | yes | the original |
+| Battle loot and experience | - | their share by damage (section 70) | their share |
+| Completion experience | - | the finisher's amount | yes |
+| Completion credits | - | - | yes |
+
+- **Who took part** is in the host's quest record (`parts`):
+  - everyone whose game had the quest (their `storyquest` reports);
+  - everyone in a joint battle where one of the quest's games has it running in that system. The leader reports its joiners after paying their shares; a joiner reports its leader when its share arrives (`storyhelp`);
+  - everyone in the quest's system when it completes (the host's view of where players are).
+- **How much:** each game measures the experience it gained in the moment one of its story quests turned "Completed" (`StoryRewards`, before and after, as for item rewards) and tells the host (`storyxpgain`). It does that whether it finished the quest or the shared progress completed its copy. The quest's completion experience is the most any game got.
+- **Paying:** 30 s after the first completion (so other copies can finish and report), each participant gets that amount less what their own copy gave them (`storyxp`, "<quest> is complete: N experience for taking part"). That's paid once (`paid` in the record), and a participant who's away is paid when they're back.
+- Credits aren't touched: the finisher's, as the game pays them. A participant whose own copy of the quest completes gets that copy's own payout, as the game does.
+- **Known limit:** if a quest completes in a battle's aftermath dialog, the measured amount includes that battle's experience.
+
+**Not tested in a game yet.**
+
+## 75. The story quest's driver runs its system (`StoryQuests.drivenHere`, `ZonePlanner` stage priority)
+
+One player's game runs each system (`ZonePlanner`), normally the first there. A story quest's own fleets, ambushes and triggers exist only on the games that have it, so with someone else's game running the system they were replaced by that game's copy.
+
+- **The driver:** a player in the system where one of their running story quests is happening (the quest's map location), who is the one moving it on: the host's record says they moved it last, or nobody has. Their game claims the system (stage priority 2, `"stage"` with `pri`), even if someone else got there first.
+- **Ranking:** a big event around a player (an attack on their colony, the Askonia standoff) claims with priority 1. The closest claim runs the system; among equals, the first there. When the driver leaves or the quest moves elsewhere, the claim lapses and the system goes back to its usual owner.
+- The log says "we're driving a story quest in <system>: our game runs it there".
+
+**Not tested in a game yet.**
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
@@ -1490,11 +1656,11 @@ Protecting the campaign and catching bugs:
 
 Flow and fun:
 
-7. **Rewards for helping:** loot, XP and bounty payouts from a joint battle go to the leader only. Either split credits, bounty and XP by deployed strength, or offer a "share the spoils" screen after the battle on top of `PlayerTalk`'s escrowed offers. (Ships are done in 0.1.3: joiners recover their own, and the enemy ships the leader leaves.)
+7. **Rewards for helping:** done in 0.1.56 by the game's own ally share (section 70). Still open: cargo loot (weapons, fighters, commodities) for joiners, and system or commission bounties paid on a joiner's own game.
 8. **Map pings:** Alt+click on the map marks a spot everyone sees for 30 s, with the player's name.
 9. **In-game chat:** none yet. A text line in the Multiplayer window; messages shown as notices.
 10. **"While you were away":** on joining, a short summary since your last session (days passed, raids, big battles), from the world events.
-11. **Story and gate state:** the main questline, gate scans and activations happen separately on each game. Needs a design pass on which become world events.
+11. **Story and gate state:** first version in section 66 (shared story flags, outcomes once, rewards for everyone). Still to do: quest intel on every game, stage actions running once, the planetkiller's use, an event's system run by its player while they're away.
 
 Nice to have:
 

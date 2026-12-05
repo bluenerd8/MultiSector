@@ -19,6 +19,8 @@ public final class ClockState {
     public static final int HELD = 4;
     /** Nobody is on the map, so the world waits (see {@link SharedClock#setIdle}). */
     public static final int IDLE = 8;
+    /** Paused with the pause-everywhere key: battles stop too, on every game. */
+    public static final int EVERYWHERE = 16;
 
     public int seq;
     public long gameMillis;
@@ -37,6 +39,7 @@ public final class ClockState {
     public boolean isFast() { return (flags & FAST) != 0; }
     public boolean isHeld() { return (flags & HELD) != 0; }
     public boolean isIdle() { return (flags & IDLE) != 0; }
+    public boolean isEverywhere() { return (flags & EVERYWHERE) != 0; }
     /** Not moving at all: paused, held, or waiting for someone to be on the map. */
     public boolean isStopped() { return (flags & (PAUSED | HELD | IDLE)) != 0; }
 

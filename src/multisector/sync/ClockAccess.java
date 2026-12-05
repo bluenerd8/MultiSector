@@ -59,6 +59,8 @@ final class ClockAccess {
         settle(true); // what small steps still owe first, so every orbit ends up in step
         CampaignClockAPI c = Global.getSector().getClock();
         long before = c.getTimestamp();
+        gameMillis = notBackIntoLastMonth(c, before, gameMillis);
+        if (gameMillis > before) EconomyCatchUp.skipped((gameMillis - before) / 86_400_000f);
         setClock(c, gameMillis);
         long jumped = gameMillis - before;
         if (Math.abs(jumped) >= ORBIT_MIN_MILLIS) {
@@ -80,6 +82,7 @@ final class ClockAccess {
         long before = c.getTimestamp();
         long jumped = gameMillis - before;
         if (jumped <= 0) return;
+        EconomyCatchUp.skipped(jumped / 86_400_000f);
         setClock(c, gameMillis);
         float seconds = jumped / 86_400_000f * c.getSecondsPerDay();
         owed += seconds;
@@ -129,6 +132,28 @@ final class ClockAccess {
     private static LocationAPI here() {
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
         return me == null ? null : me.getContainingLocation();
+    }
+
+    /**
+     * A date set back stops at the start of this month. The game ends a month whenever the month it sees changes,
+     * backwards too: a date set back over a month's start ended that month again (paying a second, smaller month),
+     * and once more going forward. A game a little ahead (under two days) just waits for the host's date to get here.
+     */
+    private static long notBackIntoLastMonth(CampaignClockAPI c, long before, long gameMillis) {
+        if (gameMillis >= before) return gameMillis;
+        if (before - gameMillis > 2L * 86_400_000L) return gameMillis; // a real move back (joining a world behind ours)
+        java.util.GregorianCalendar now = (java.util.GregorianCalendar) c.getCal().clone();
+        now.setTimeInMillis(before);
+        java.util.GregorianCalendar to = (java.util.GregorianCalendar) now.clone();
+        to.setTimeInMillis(gameMillis);
+        if (to.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)
+                && to.get(java.util.Calendar.MONTH) == now.get(java.util.Calendar.MONTH)) return gameMillis;
+        now.set(java.util.Calendar.DAY_OF_MONTH, 1);
+        now.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        now.set(java.util.Calendar.MINUTE, 0);
+        now.set(java.util.Calendar.SECOND, 0);
+        now.set(java.util.Calendar.MILLISECOND, 0);
+        return Math.min(before, now.getTimeInMillis());
     }
 
     private static void setClock(CampaignClockAPI c, long gameMillis) {

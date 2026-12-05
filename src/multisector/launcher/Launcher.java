@@ -281,6 +281,8 @@ public final class Launcher {
             "Only systems with no colonies at all",
             "Any system: the best planet wins (Nexerelin's own default)"});
     private final JTextField excludeField = new JTextField(30);
+    private final javax.swing.JCheckBox storyRewardsBox = new javax.swing.JCheckBox(
+            "Everyone may claim a big story's final reward once someone has finished it (players window, F6)", true);
     private boolean loadingHostSettings;
 
     /**
@@ -296,6 +298,7 @@ public final class Launcher {
             }
         };
         neighboursBox.addActionListener(save);
+        storyRewardsBox.addActionListener(save);
         excludeField.addActionListener(save);
         excludeField.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
@@ -309,6 +312,7 @@ public final class Launcher {
                 loadingHostSettings = true;
                 neighboursBox.setSelectedIndex(0);
                 excludeField.setText("ithaca");
+                storyRewardsBox.setSelected(true);
                 loadingHostSettings = false;
                 saveHostSettings();
             }
@@ -319,8 +323,12 @@ public final class Launcher {
                 label("    Hegemony's Duzahk and Tia-Taxet; any system with a territorial faction's colony). Your own start is Nexerelin's."),
                 row(label("Systems to use:"), neighboursBox),
                 row(label("Never give these planets (names, comma separated):"), excludeField),
+                label(" "),
+                label("Sector story: the first player to finish a big story (the Diktat's civil war, At the Gates, Project Ziggurat,"),
+                label("    a planetkiller) changes the world for everyone, once."),
+                row(storyRewardsBox),
                 row(reset),
-                label("Saved as you change them. Your game uses them the next time it picks a homeworld; it needn't be restarted."));
+                label("Saved as you change them. Your game uses them the next time it picks a homeworld (story rewards: within seconds); it needn't be restarted."));
     }
 
     private void loadHostSettings() {
@@ -328,11 +336,13 @@ public final class Launcher {
         try {
             neighboursBox.setSelectedIndex(0);
             excludeField.setText("ithaca");
+            storyRewardsBox.setSelected(true);
             String t = game.readCommon(NetConfig.HOST_SETTINGS_FILE);
             if (t == null || t.trim().isEmpty()) return;
             org.json.JSONObject j = new org.json.JSONObject(t);
             String nb = j.optString("friendHomeworldNeighbours", "emptyFirst");
             for (int i = 0; i < NEIGHBOUR_KEYS.length; i++) if (NEIGHBOUR_KEYS[i].equals(nb)) neighboursBox.setSelectedIndex(i);
+            storyRewardsBox.setSelected(j.optBoolean("shareStoryRewards", true));
             org.json.JSONArray ex = j.optJSONArray("friendHomeworldExclude");
             if (ex != null) {
                 StringBuilder b = new StringBuilder();
@@ -362,11 +372,13 @@ public final class Launcher {
             int nb = Math.max(0, neighboursBox.getSelectedIndex());
             String json = new org.json.JSONObject()
                     .put("friendHomeworldNeighbours", NEIGHBOUR_KEYS[nb])
-                    .put("friendHomeworldExclude", ex).toString();
+                    .put("friendHomeworldExclude", ex)
+                    .put("shareStoryRewards", storyRewardsBox.isSelected()).toString();
             if (json.equals(savedHostSettings)) return;
             game.writeCommon(NetConfig.HOST_SETTINGS_FILE, json);
             savedHostSettings = json;
-            log("Host settings saved: friends' homeworlds: " + neighboursBox.getSelectedItem() + "; never " + (ex.length() == 0 ? "nothing excluded" : ex.join(", ").replace("\"", "")) + ".");
+            log("Host settings saved: friends' homeworlds: " + neighboursBox.getSelectedItem() + "; never " + (ex.length() == 0 ? "nothing excluded" : ex.join(", ").replace("\"", "")) + "; story rewards for everyone: "
+                    + (storyRewardsBox.isSelected() ? "on" : "off") + ".");
         } catch (Exception e) {
             log("Couldn't save the host settings: " + e.getMessage());
         }

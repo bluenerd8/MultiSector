@@ -69,7 +69,8 @@ import java.util.Set;
  * keep them. When the engagement is over, what happened to each ship (lost,
  * hull damage, readiness) goes back to the joiner's game and is applied to
  * their real fleet. A joiner is never left without a ship: if every ship was
- * lost, the flagship limps away instead. Loot and experience go to the leader.
+ * lost, the flagship limps away instead. Loot and experience are shared by
+ * damage done, as the game shares them with allies ({@link JointShares}).
  *
  * Transient: added on each load.
  */
@@ -191,6 +192,8 @@ public final class JointBattle implements EveryFrameScript {
         long joinedAt;
         /** Their orders for their ships, by the leader's ship id (from their view's command map). */
         final Map<Integer, JSONObject> orders = new HashMap<Integer, JSONObject>();
+        /** Ships whose order they took back: our assignment comes off them, and they're the ally AI's again. */
+        final java.util.Set<Integer> ordersCancelled = new java.util.HashSet<Integer>();
 
         /** Our copy of one of their ships, by their member id. */
         FleetMemberAPI memberFor(String theirId) {
@@ -211,6 +214,8 @@ public final class JointBattle implements EveryFrameScript {
     private static BattleAPI battle;
     private static int battleId;
     private static final Map<Integer, Joiner> joiners = new LinkedHashMap<Integer, Joiner>();
+    /** Joiner: battles we've had our part of (leader:battle), so it's never paid twice. */
+    private static final Set<String> sharesPaid = new HashSet<String>();
     /** True while a battle is being fought (set by our combat plugin, cleared by any campaign frame). */
     static volatile boolean inCombat;
     private static long nextFight;
@@ -224,6 +229,7 @@ public final class JointBattle implements EveryFrameScript {
     }
 
     private static void leaderFrame(Session s) {
+        JointShares.frame(s); // a battle with joiners just ended: their parts of it
         if (!joiners.isEmpty()) {
             // Combat ended without our combat plugin seeing it end: what it noted of the enemy's losses is what's left.
             JointSpoils.combatEndedUnseen();
@@ -438,6 +444,7 @@ public final class JointBattle implements EveryFrameScript {
             return;
         }
         joiners.put(m.from, jn);
+        JointShares.joined(m.from, m.fromName, jn.fleet); // the game shares the battle's rewards with them, as with allies
         s.sendBattleMessage(m.from, msg("joined").toString());
         lead.welcome(jn);
         log.info("[MultiSector] " + m.fromName + " joined the battle with " + jn.toOwner.size() + " ships");
@@ -744,6 +751,10 @@ public final class JointBattle implements EveryFrameScript {
             fights.remove(m.from);
             return;
         }
+        if ("share".equals(k)) {
+            if (sharesPaid.add(m.from + ":" + b)) JointShares.received(m.fromName, j);
+            return;
+        }
         if ("spoils".equals(k)) {
             JointSpoils.leftovers(m.fromName, j);
             refresh();
@@ -1016,6 +1027,7 @@ public final class JointBattle implements EveryFrameScript {
     /** A save is loading (or the session ended): nothing carries over. */
     public static void forget() {
         joiners.clear();
+        JointShares.forget();
         told.clear();
         queued.clear();
         fights.clear();

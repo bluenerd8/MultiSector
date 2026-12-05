@@ -104,6 +104,10 @@ public final class WorldState implements EveryFrameScript {
         BaseSync.forget();
         WorldBound.forget();
         CharacterVault.forget();
+        WorldStory.forget();
+        StoryFlags.forget();
+        StoryQuests.forget();
+        StoryRewards.forget();
     }
 
     public boolean isDone() {
@@ -125,6 +129,7 @@ public final class WorldState implements EveryFrameScript {
         }
         long now = System.nanoTime();
         try {
+            SessionGuard.afterBattleFrame();
             if (!deferred.isEmpty() && NpcSync.dialogTarget() == null) {
                 List<JSONObject> again = new ArrayList<JSONObject>(deferred);
                 deferred.clear();
@@ -133,6 +138,10 @@ public final class WorldState implements EveryFrameScript {
             sendActs(s, now);
             HostBounties.frame(s, now);
             BaseSync.frame(s, now);
+            StoryFlags.frame(s, now);
+            WorldStory.frame(s, now);
+            StoryQuests.frame(s, now);
+            StoryRewards.frame(s, now);
             if (now - nextScan > 0) {
                 nextScan = now + SCAN_NANOS;
                 if (MultiSectorConfig.isShareSurveys()) scanPlaces(s);
@@ -177,6 +186,14 @@ public final class WorldState implements EveryFrameScript {
                 BaseSync.apply(j);
             } else if (HostBounties.handles(w)) {
                 HostBounties.apply(j);
+            } else if (WorldStory.handles(w)) {
+                WorldStory.apply(j);
+            } else if (StoryFlags.handles(w)) {
+                StoryFlags.apply(j);
+            } else if (StoryQuests.handles(w)) {
+                StoryQuests.apply(j);
+            } else if (StoryRewards.handles(w)) {
+                StoryRewards.apply(j);
             }
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't apply a world change (" + w + "): " + e);

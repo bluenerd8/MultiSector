@@ -35,6 +35,8 @@ public final class SharedClock {
     private long anchorNanos;
 
     private boolean paused;
+    /** The pause came from the pause-everywhere key: battles stop too. */
+    private boolean everywhere;
     private int changedBy = -1;
     private boolean fast;
     private float fastMult = 1f;
@@ -110,8 +112,29 @@ public final class SharedClock {
         reanchor(nanos);
         paused = p;
         changedBy = by;
-        if (!p) holds.clear();
+        if (!p) {
+            holds.clear();
+            everywhere = false;
+        }
         return true;
+    }
+
+    /** The pause-everywhere key: paused for everyone, battles included. False if it already was. */
+    public synchronized boolean setPausedEverywhere(int by, long nanos) {
+        if (paused && everywhere) return false;
+        if (!paused) reanchor(nanos);
+        paused = true;
+        everywhere = true;
+        changedBy = by;
+        return true;
+    }
+
+    public synchronized int getChangedBy() {
+        return changedBy;
+    }
+
+    public synchronized boolean isPausedEverywhere() {
+        return paused && everywhere;
     }
 
     public synchronized void setFast(boolean f, float mult, int by, long nanos) {
@@ -192,7 +215,8 @@ public final class SharedClock {
         s.gameMillis = now(nanos);
         s.rate = rate(nanos);
         s.flags = (paused ? ClockState.PAUSED : 0) | (fast ? ClockState.FAST : 0)
-                | (holds.isEmpty() ? 0 : ClockState.HELD) | (idle ? ClockState.IDLE : 0);
+                | (holds.isEmpty() ? 0 : ClockState.HELD) | (idle ? ClockState.IDLE : 0)
+                | (paused && everywhere ? ClockState.EVERYWHERE : 0);
         s.changedBy = changedBy;
         s.fastBy = fastBy;
         s.fastMult = fastMult;

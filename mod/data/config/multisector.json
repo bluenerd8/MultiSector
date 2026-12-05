@@ -127,6 +127,16 @@
 	# no raids). Off: their colonies can be attacked while they're away, and it's there when
 	# they come back.
 	"protectOfflineColonies":true,
+	# One story for everyone: the flags the game's story quests run on (Galatia Academy, the
+	# Sindrian Diktat, the Luddic stories, the planetkiller, Kanta, the Sword of Eventide) are
+	# kept the same on every game. A stage reached by anyone is reached by everyone who has the
+	# quest, and a quest finished by anyone is finished for everyone. Progress never goes back.
+	"shareStoryProgress":true,
+	# Host: a big story finished by one player lets every other player claim its final reward
+	# once, in the players window (F6): the Janus Device, the Ziggurat, the planetkiller.
+	# Off: only whoever finishes it gets it. Also in the launcher's Host settings tab.
+	# The world itself changes once either way (the first finish counts).
+	"shareStoryRewards":true,
 
 	# The players panel on the campaign map: who's where and doing what.
 	# The hotkey shows or hides it; more detail is in the Multiplayer window.

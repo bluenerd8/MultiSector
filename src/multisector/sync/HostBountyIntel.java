@@ -154,7 +154,8 @@ public final class HostBountyIntel extends BaseIntelPlugin implements FleetEvent
     protected void advanceImpl(float amount) {
         elapsed += Global.getSector().getClock().convertToDays(amount);
         if (elapsed >= duration && result == null) {
-            if (fleet == null || !fleet.isInCurrentLocation()) {
+            // As the game: not while its target is here. Nor while we're fighting it (the host keeps it going then).
+            if (fleet == null || (!fleet.isInCurrentLocation() && !HostBounties.engagedHere(fleet))) {
                 result = new BountyResult(BountyResultType.END_TIME, 0, null);
                 sendUpdateIfPlayerHasIntel(result, true);
                 cleanUp();

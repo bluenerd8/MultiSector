@@ -369,6 +369,14 @@ public final class Session {
         outbox.add(bb);
     }
 
+    /** Client: ask the host to pause everything, battles included (the pause-everywhere key). */
+    public void requestPauseEverywhere() {
+        if (state != State.CONNECTED) return;
+        ByteBuffer bb = Protocol.begin(Protocol.PAUSE_REQUEST, 1);
+        bb.put((byte) 2).flip(); // an older host reads any non-zero as a pause
+        outbox.add(bb);
+    }
+
     /** The game thread reports which ships this player's fleet has. Sent only when it changes. */
     public void setLocalComposition(FleetComp c) {
         FleetComp old = localComp;
@@ -1076,9 +1084,14 @@ public final class Session {
                         fastHeard.remove(conn.id);
                     }
                 } else if (type == Protocol.PAUSE_REQUEST && msg.remaining() >= 1) {
-                    boolean p = msg.get() != 0;
+                    byte how = msg.get();
+                    boolean p = how != 0;
                     boolean waited = clock.isHeld();
-                    if (clock.setPaused(p, conn.id, System.nanoTime())) {
+                    if (how == 2) {
+                        if (clock.setPausedEverywhere(conn.id, System.nanoTime())) {
+                            notices.add(conn.name + " paused the game everywhere, battles too (Ctrl+Space resumes).");
+                        }
+                    } else if (clock.setPaused(p, conn.id, System.nanoTime())) {
                         notices.add(conn.name + (p ? " paused the game." : waited
                                 ? " resumed the game, so it stopped waiting for joining players." : " resumed the game."));
                     }

@@ -9,7 +9,6 @@ import com.fs.starfarer.api.campaign.InteractionDialogPlugin;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.rules.MemoryAPI;
 import com.fs.starfarer.api.combat.EngagementResultAPI;
-import com.fs.starfarer.api.impl.campaign.FleetInteractionDialogPluginImpl;
 import multisector.net.Session;
 
 import java.util.HashMap;
@@ -99,7 +98,11 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
         // One of the host's Nexerelin war fleets, shown here wherever the host is: the host's to hand over.
         int war = WarFleets.handleOf(fleet);
         if (war >= 0) return pick(new Ask(Session.hostId(), war, fleet));
-        if (!mem.getBoolean(NpcSync.MIRROR_FLAG) && !mem.getBoolean(NpcSync.DRIVEN_FLAG)) return null;
+        if (!mem.getBoolean(NpcSync.MIRROR_FLAG) && !mem.getBoolean(NpcSync.DRIVEN_FLAG)) {
+            // A fleet of our own world already in a battle: the same dialog, but one that can't start it without
+            // goals (joining a battle that way crashed on full retreat; GoalSafeFleetDialog).
+            return fleet.getBattle() != null ? pick(fleetDialog()) : null;
+        }
         int handle = NpcSync.handleOf(fleet);
         int owner = NpcSync.followedOwner();
         if (handle < 0 || owner < 0) {
@@ -134,7 +137,8 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
 
     /** Nexerelin replaces the game's fleet dialog with its own (invasions, diplomacy, its battle rules). */
     private static final String NEX_ID = "nexerelin";
-    private static final String NEX_FLEET_DIALOG = "exerelin.campaign.battle.NexFleetInteractionDialogPluginImpl";
+    /** Nexerelin's fleet dialog, made safe from goal-less battles (ours, compiled against Nexerelin). */
+    private static final String NEX_FLEET_DIALOG = "multisector.nex.NexGoalSafeFleetDialog";
 
     /**
      * The fleet encounter dialog this game would open for a fleet: the
@@ -154,7 +158,7 @@ public class NpcInteractionGuard extends BaseCampaignPlugin {
             com.fs.starfarer.api.Global.getLogger(NpcInteractionGuard.class)
                     .warn("[MultiSector] couldn't open Nexerelin's fleet dialog, using the game's: " + t);
         }
-        return new FleetInteractionDialogPluginImpl();
+        return new GoalSafeFleetDialog();
     }
 
     /**

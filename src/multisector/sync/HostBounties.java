@@ -51,6 +51,13 @@ import java.util.Set;
  *
  * Who wins it is {@link BountyClaims}'s: the first to win is paid, and it
  * ends for everyone else.
+ *
+ * <p>A bounty doesn't run out while someone is fighting its target. The game
+ * only keeps one going past its days while the target is where the player is;
+ * the host's timer is the one that counts, and the host is usually somewhere
+ * else. So every game says which targets it's engaged with ({@code "pbengaged"},
+ * every few seconds), and the host keeps those bounties at least a day from
+ * running out until the reports stop.
  */
 final class HostBounties {
 
@@ -58,11 +65,25 @@ final class HostBounties {
     private static final long CHECK_NANOS = 10_000_000_000L;
     private static final long RESEND_NANOS = 60_000_000_000L;
     private static final long ASK_NANOS = 15_000_000_000L;
+    private static final long ENGAGED_NANOS = 5_000_000_000L;
+    /** How long a friend's "engaged" report keeps its bounty from running out. */
+    private static final long ENGAGED_KEEP_NANOS = 30_000_000_000L;
+    /** Days a bounty being fought is kept from running out, at least. */
+    private static final float ENGAGED_DAYS_LEFT = 1f;
 
     // host
     private static String sentSig = "";
     private static long nextCheck, sentAt;
     private static boolean fullNext;
+    /** Times changed here (a bounty kept going): send them on the next check, even if nothing else did. */
+    private static boolean timesNext;
+    /** Bounty fleets a friend is fighting, by fleet id: when they last said so. */
+    private static final Map<String, Long> engagedByFriends = new HashMap<String, Long>();
+    private static final Map<String, String> engagedBy = new HashMap<String, String>();
+    /** Bounties we're keeping going (said once each). */
+    private static final Set<String> kept = new HashSet<String>();
+    // any game
+    private static long nextEngaged;
     // friend
     private static long lastAsk;
     /** The host's list has arrived this session: only then does this game stop posting its own. */
@@ -77,12 +98,17 @@ final class HostBounties {
         sentSig = "";
         nextCheck = sentAt = lastAsk = 0;
         fullNext = false;
+        timesNext = false;
         hostShares = false;
         unbuildable.clear();
+        engagedByFriends.clear();
+        engagedBy.clear();
+        kept.clear();
+        nextEngaged = 0;
     }
 
     static boolean handles(String w) {
-        return "pbounties".equals(w) || "pbask".equals(w);
+        return "pbounties".equals(w) || "pbask".equals(w) || "pbengaged".equals(w);
     }
 
     /** Every frame while in a session. */
@@ -90,12 +116,17 @@ final class HostBounties {
         if (!MultiSectorConfig.isSharePersonBounties()) return;
         try {
             if (s.getState() == Session.State.HOSTING) {
+                keepEngaged(now);
                 if (now - nextCheck > 0) {
                     nextCheck = now + CHECK_NANOS;
                     send(s, now);
                 }
-            } else if (hostShares) {
-                holdOwnPostings();
+            } else {
+                if (hostShares) holdOwnPostings();
+                if (now - nextEngaged > 0) {
+                    nextEngaged = now + ENGAGED_NANOS;
+                    reportEngaged(s);
+                }
             }
         } catch (Exception e) {
             log.warn("[MultiSector] person bounty sync failed this frame", e);
@@ -113,7 +144,19 @@ final class HostBounties {
         Session s = Session.get();
         String w = j.optString("w");
         try {
-            if ("pbask".equals(w)) {
+            if ("pbengaged".equals(w)) {
+                if (s.getState() != Session.State.HOSTING) return; // relayed past us: the host's business
+                JSONArray a = j.optJSONArray("f");
+                if (a == null) return;
+                long now = System.nanoTime();
+                for (int i = 0; i < a.length(); i++) {
+                    String fid = a.optString(i, "");
+                    if (fid.isEmpty()) continue;
+                    engagedByFriends.put(fid, now);
+                    engagedBy.put(fid, j.optString("by", "another player"));
+                }
+                keepEngaged(now);
+            } else if ("pbask".equals(w)) {
                 if (s.getState() != Session.State.HOSTING) return;
                 fullNext = true;
                 nextCheck = System.nanoTime(); // answer on the next frame
@@ -124,6 +167,65 @@ final class HostBounties {
             }
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't apply the host's person bounties", e);
+        }
+    }
+
+    // ================================================================ fights with a target
+
+    /** A bounty target being fought or talked to on this game, or held or shown in another player's battle here. */
+    static boolean engagedHere(CampaignFleetAPI f) {
+        if (f == null || f.isExpired() || f.getContainingLocation() == null) return false;
+        return busy(f) || FleetLocks.isHeld(f) || FleetLocks.isActive(f) || BattleView.isShown(f);
+    }
+
+    /** Friend: the host's targets we're fighting, so its timer holds. */
+    private static void reportEngaged(Session s) throws Exception {
+        JSONArray fids = new JSONArray();
+        for (HostBountyIntel h : mirrors()) {
+            if (h.isOpen() && engagedHere(h.getFleet())) fids.put(h.getFleetId());
+        }
+        for (PersonBountyIntel b : ownBounties()) {
+            if (b.getResult() != null || b.isEnding() || b.isEnded()) continue;
+            if (engagedHere(b.getFleet())) fids.put(b.getFleet().getId());
+        }
+        if (fids.length() == 0) return;
+        s.sendWorldEvent(new JSONObject().put("e", "world").put("w", "pbengaged").put("f", fids)
+                .put("by", s.playerName(s.getMyId())).toString());
+    }
+
+    /** Host: a bounty someone is fighting is kept at least a day from running out. */
+    private static void keepEngaged(long now) {
+        PersonBountyManager mgr = PersonBountyManager.getInstance();
+        if (mgr == null) return;
+        for (java.util.Iterator<Map.Entry<String, Long>> it = engagedByFriends.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<String, Long> e = it.next();
+            if (now - e.getValue() > ENGAGED_KEEP_NANOS) {
+                engagedBy.remove(e.getKey());
+                it.remove();
+            }
+        }
+        for (EveryFrameScript es : mgr.getActive()) {
+            if (!(es instanceof PersonBountyIntel)) continue;
+            PersonBountyIntel b = (PersonBountyIntel) es;
+            CampaignFleetAPI f = b.getFleet();
+            if (f == null || b.getResult() != null || b.isEnding() || b.isEnded()) continue;
+            String who = engagedBy.get(f.getId());
+            if (who == null && engagedHere(f)) who = "the host";
+            if (who == null) {
+                kept.remove(f.getId());
+                continue;
+            }
+            float left = b.getDuration() - b.getElapsedDays();
+            if (left >= ENGAGED_DAYS_LEFT) continue;
+            b.setDuration(b.getElapsedDays() + ENGAGED_DAYS_LEFT);
+            Misc.makeImportant(f, "pbe", ENGAGED_DAYS_LEFT + 20f); // the game's own hold on the fleet, kept as long
+            if (kept.add(f.getId())) {
+                String name = b.getPerson() == null ? "?" : b.getPerson().getNameString();
+                log.info("[MultiSector] the bounty on " + name + " would run out, but " + who
+                        + " is fighting its target: kept going until they're done");
+                timesNext = true;
+                nextCheck = now; // everyone gets the new days now
+            }
         }
     }
 
@@ -150,7 +252,8 @@ final class HostBounties {
         Collections.sort(ids);
         String sig = ids.toString();
         boolean changed = !sig.equals(sentSig);
-        if (!changed && !fullNext && now - sentAt < RESEND_NANOS) return;
+        if (!changed && !fullNext && !timesNext && now - sentAt < RESEND_NANOS) return;
+        timesNext = false;
         boolean full = changed || fullNext;
         fullNext = false;
         sentSig = sig;
@@ -247,7 +350,7 @@ final class HostBounties {
             }
             // Only the game's own posting board's: another mod's bounties built on this class are its own business.
             if (!posted.contains(b) || b.getClass() != PersonBountyIntel.class) continue;
-            if (busy(b.getFleet())) continue; // next time
+            if (engagedHere(b.getFleet())) continue; // next time
             endOwn(b);
         }
 
@@ -259,7 +362,7 @@ final class HostBounties {
             JSONObject o = byFleet.get(h.getFleetId());
             if (o != null) {
                 h.matchTime((float) o.optDouble("dur"), (float) o.optDouble("el"), (float) o.optDouble("cr", 0));
-            } else if (!h.busy()) {
+            } else if (!engagedHere(h.getFleet())) {
                 h.endFromHost("");
                 log.info("[MultiSector] the host's bounty on " + h.getPerson().getNameString() + " is over there; ended here");
             }

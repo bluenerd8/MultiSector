@@ -254,6 +254,8 @@ final class JointCombat {
         private final Map<ShipAPI, Long> ordered = new IdentityHashMap<ShipAPI, Long>();
         /** The assignment we made for each ship's current order, to give again rather than make another. */
         private final Map<ShipAPI, Object[]> made = new IdentityHashMap<ShipAPI, Object[]>();
+        /** The order we last gave each ship (logged when it changes). */
+        private final Map<ShipAPI, String> lastGiven = new IdentityHashMap<ShipAPI, String>();
         private final Map<Integer, Input> inputs = new ConcurrentHashMap<Integer, Input>();
         /** Per ship a joiner flies: which weapon groups they want on autofire (kept when autopilot swaps the AI). */
         private final Map<ShipAPI, boolean[]> autofire = new IdentityHashMap<ShipAPI, boolean[]>();
@@ -362,11 +364,30 @@ final class JointCombat {
 
         /** Their orders, from their view: kept until they change them. */
         void orders(JointBattle.Joiner jn, org.json.JSONArray list) {
+            Map<Integer, JSONObject> before = new HashMap<Integer, JSONObject>(jn.orders);
             jn.orders.clear();
             for (int i = 0; list != null && i < list.length(); i++) {
                 JSONObject o = list.optJSONObject(i);
                 if (o != null && !o.optString("t").isEmpty()) jn.orders.put(o.optInt("id"), o);
             }
+            for (Integer id : before.keySet()) if (!jn.orders.containsKey(id)) jn.ordersCancelled.add(id);
+            jn.ordersCancelled.removeAll(jn.orders.keySet());
+            // What changed, so a test can tell whether their orders arrive at all.
+            StringBuilder said = new StringBuilder();
+            for (Map.Entry<Integer, JSONObject> e : jn.orders.entrySet()) {
+                JSONObject was = before.get(e.getKey());
+                if (was != null && was.toString().equals(e.getValue().toString())) continue;
+                said.append(said.length() == 0 ? "" : ", ").append(shipName(e.getKey())).append(": ").append(e.getValue().optString("t"));
+            }
+            for (Integer id : jn.ordersCancelled) {
+                if (before.containsKey(id)) said.append(said.length() == 0 ? "" : ", ").append(shipName(id)).append(": cancelled");
+            }
+            if (said.length() > 0) log.info("[MultiSector] " + jn.name + "'s orders: " + said);
+        }
+
+        private String shipName(int id) {
+            ShipAPI ship = byId.get(id);
+            return ship == null || ship.getFleetMember() == null ? "#" + id : ship.getFleetMember().getShipName();
         }
 
         @Override
@@ -1035,6 +1056,22 @@ final class JointCombat {
          */
         private void applyOrders(JointBattle.Joiner jn) {
             long now = System.nanoTime();
+            for (java.util.Iterator<Integer> it = jn.ordersCancelled.iterator(); it.hasNext(); ) {
+                ShipAPI ship = byId.get(it.next());
+                it.remove();
+                if (ship == null || !ship.isAlive() || ship.isHulk() || playerOf(ship) != jn.id) continue;
+                if (arriving(ship) || !engine.isEntityInPlay(ship)) continue;
+                try {
+                    CombatFleetManagerAPI fm = engine.getFleetManager(ship.getOwner());
+                    com.fs.starfarer.api.combat.DeployedFleetMemberAPI dfm = fm.getDeployedFleetMember(ship);
+                    if (dfm != null) fm.getTaskManager(ship.isAlly()).cancelDirectOrdersForMember2(dfm);
+                    made.remove(ship);
+                    ordered.remove(ship);
+                    log.info("[MultiSector] " + jn.name + " took back their order for " + ship.getFleetMember().getShipName());
+                } catch (RuntimeException ex) {
+                    log.warn("[MultiSector] couldn't take back " + jn.name + "'s order for " + ship.getFleetMember().getShipName(), ex);
+                }
+            }
             for (Map.Entry<Integer, JSONObject> e : jn.orders.entrySet()) {
                 ShipAPI ship = byId.get(e.getKey());
                 if (ship == null || !ship.isAlive() || ship.isHulk() || piloted.contains(ship) || playerOf(ship) != jn.id) continue;
@@ -1042,7 +1079,14 @@ final class JointCombat {
                 Long last = ordered.get(ship);
                 if (last != null && now - last < 3_000_000_000L) continue;
                 try {
-                    if (give(ship, e.getValue())) ordered.put(ship, now);
+                    if (give(ship, e.getValue())) {
+                        if (last == null || !e.getValue().toString().equals(lastGiven.get(ship))) {
+                            log.info("[MultiSector] gave " + jn.name + "'s order " + e.getValue().optString("t") + " to "
+                                    + ship.getFleetMember().getShipName());
+                        }
+                        lastGiven.put(ship, e.getValue().toString());
+                        ordered.put(ship, now);
+                    }
                 } catch (RuntimeException ex) {
                     log.warn("[MultiSector] couldn't give " + jn.name + "'s order to " + ship.getFleetMember().getShipName(), ex);
                     ordered.put(ship, now);
@@ -1282,8 +1326,8 @@ final class JointCombat {
         if (wantOn == haveOn) return; // both running (or both not): let it run its course
         if (wantOn && sys.getSpecAPI() != null && modSystems.contains(sys.getSpecAPI().getId())) {
             // A mod's script may count on what the AI always has when it uses the system: a target ship (Apex's
-            // bifurcator does target!! and took the game down). The stream doesn't say whom the ship aims at, so
-            // the nearest enemy stands in; with no enemy left it isn't switched on.
+            // bifurcator does target!! and took the game down). The leader's target comes with "csys" (useSystem);
+            // if that hasn't arrived yet, the nearest enemy stands in. With no enemy left it isn't switched on.
             if (!aimForModSystem(ship)) return;
             ViewSystems.switchingOn(sys.getSpecAPI().getId());
         }
@@ -1896,6 +1940,7 @@ final class JointCombat {
                 }
                 String sig = list.toString();
                 if (sig.equals(ordersSent) && now - ordersSentAt < 3_000_000_000L) return;
+                if (!sig.equals(ordersSent)) log.info("[MultiSector] our orders here, sent to the leader: " + sig);
                 ordersSent = sig;
                 ordersSentAt = now;
                 s.sendBattleMessage(leader, JointBattle.msg("corders", 0).put("list", list).toString());
@@ -2433,7 +2478,8 @@ final class JointCombat {
             boolean commandMap = ui != null && ui.isShowingCommandUI();
             if (deploying) {
                 if (!engine.isPaused()) engine.setPaused(true);
-            } else if (engine.isPaused() && (commandMap || !engine.isUIShowingDialog())) {
+            } else if (engine.isPaused() && (commandMap || !engine.isUIShowingDialog())
+                    && !PauseEverywhere.isOn(Session.get())) { // Ctrl+Space: stopped for real, like everyone
                 engine.setPaused(false);
             }
         }
@@ -2635,7 +2681,12 @@ final class JointCombat {
             ShipAPI ship = sh == null ? null : sh.ship;
             ShipSystemAPI sys = ship == null ? null : ship.getSystem();
             if (sys == null || ship.isHulk() || !ship.isAlive() || sys.getSpecAPI() == null) return;
-            if (forcible(sys)) return; // switched on from the stream already
+            // The leader's own target, whichever way the system is switched on here: a mod's script may count on it.
+            Shown aimedAt = shown.get(j.optInt("t"));
+            if (aimedAt != null && aimedAt.ship != null && aimedAt.ship.isAlive() && aimedAt.ship != ship) {
+                ship.setShipTarget(aimedAt.ship);
+            }
+            if (forcible(sys)) return; // switched on from the stream (aimForModSystem keeps this target)
             if (!MultiSectorConfig.isViewSystemEffects()) return;
             String key = "use:" + sys.getSpecAPI().getId();
             if (ViewSystems.isBad(key)) return;

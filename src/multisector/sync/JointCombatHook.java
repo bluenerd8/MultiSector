@@ -41,17 +41,29 @@ public final class JointCombatHook extends BaseEveryFrameCombatPlugin {
         if (engine.isInCampaign() || engine.isInCampaignSim() || JointCombat.isViewing()) Session.get().gameAlive();
         if (!decided) {
             decided = true; // plugins are all set up by the first frame, our view's included
+            if (checkpoint()) SessionGuard.battleStarting(); // a crash in battle loses only the battle
             if (leads()) {
                 leader = new JointCombat.Leader();
                 leader.init(engine);
             }
         }
         if (leader != null) leader.advance(amount, events);
+        if (Session.get().isActive()) PauseEverywhere.combatFrame(engine);
     }
 
     @Override
     public void renderInWorldCoords(ViewportAPI viewport) {
         if (leader != null) leader.renderInWorldCoords(viewport);
+    }
+
+    /** A campaign battle of ours, or our view of a friend's, during a session (not simulations or missions). */
+    private boolean checkpoint() {
+        try {
+            if (!Session.get().isActive() || engine.isSimulation() || engine.isMission() || engine.isInCampaignSim()) return false;
+            return engine.isInCampaign() || JointCombat.isViewing();
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private boolean leads() {

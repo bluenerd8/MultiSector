@@ -487,6 +487,33 @@ public final class SessionGuard implements EveryFrameScript, CampaignInputListen
     public void processCampaignInputPostCore(List<InputEventAPI> events) {
     }
 
+    /** After a battle: export once it's over (its result applied), and again back on the map (after salvage). */
+    private static boolean afterBattle, afterBattleMap;
+
+    /**
+     * A battle is starting (ours, or our view of a friend's): our character as it is going in, so a crash during
+     * the battle (the game can't save mid-battle) loses only the battle, not everything since the last save.
+     */
+    static void battleStarting() {
+        exportCharacter("before a battle");
+        afterBattle = true;
+        afterBattleMap = true;
+    }
+
+    /** Every campaign frame (dialogs included): the character again once a battle is over. */
+    static void afterBattleFrame() {
+        if (!afterBattle && !afterBattleMap) return;
+        if (Global.getCurrentState() != com.fs.starfarer.api.GameState.CAMPAIGN) return;
+        if (afterBattle) {
+            afterBattle = false;
+            exportCharacter("a battle's result");
+        }
+        if (afterBattleMap && ClockSync.isMapView()) {
+            afterBattleMap = false;
+            exportCharacter("back on the map after a battle");
+        }
+    }
+
     /** Our character as it is now in this world, for the character chooser next time we join it. */
     static void exportCharacter(String why) {
         // Only a copy with our character in it. A fresh download, before the character chooser, has the host's

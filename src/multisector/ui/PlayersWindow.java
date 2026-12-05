@@ -24,7 +24,8 @@ import java.util.Map;
 /**
  * Every other player, wherever they are (F6 by default): where they are and
  * what they're doing, with a course to them or an escort in one click, and
- * the spots pinged lately.
+ * the spots pinged lately, and the sector's finished stories with their
+ * rewards to claim.
  */
 public final class PlayersWindow extends BaseCustomDialogDelegate implements DialogHost.Window {
 
@@ -109,6 +110,7 @@ public final class PlayersWindow extends BaseCustomDialogDelegate implements Dia
             t.addPara("%s: " + Social.describe(p.location, p.x, p.y), 8f, Social.colorOf(p.player), p.from);
             t.addButton("Go there", "pinggo:" + i, BTN_W, BTN_H, 4f);
         }
+        story(t, s, gray);
         t.addSectionHeading("Talk", Alignment.MID, 16f);
         t.addButton("Open chat (" + MultiSectorConfig.getChatHotkeyName() + ")", "chat", BTN_W + 60f, BTN_H, 6f);
         t.addPara("Players are ringed in their colour on your map, with an arrow at the edge when they're off screen.",
@@ -117,9 +119,70 @@ public final class PlayersWindow extends BaseCustomDialogDelegate implements Dia
         content = t;
     }
 
+    /** The sector's big stories that someone has finished, and their rewards to claim. */
+    private void story(TooltipMakerAPI t, Session s, Color gray) {
+        List<multisector.sync.WorldStory.Done> done = multisector.sync.WorldStory.finished();
+        List<multisector.sync.StoryRewards.Reward> rewards = multisector.sync.StoryRewards.all();
+        t.addSectionHeading("Sector story", Alignment.MID, 16f);
+        storyRewards(t, s, gray, rewards);
+        if (done.isEmpty()) {
+            if (!rewards.isEmpty()) return;
+            t.addPara("Nobody has finished one of the sector's big stories yet. The first to finish one changes "
+                    + "the world for everyone; later runs keep their own rewards but change nothing.", gray, 6f);
+            return;
+        }
+        String me = s.playerName(s.getMyId());
+        boolean shared = multisector.sync.WorldStory.rewardsShared();
+        for (multisector.sync.WorldStory.Done d : done) {
+            t.addPara("%s, finished by %s" + (d.date.isEmpty() ? "" : " (" + d.date + ")") + ".", 8f,
+                    Misc.getHighlightColor(), d.title, d.by);
+            if (d.rewardText == null) continue;
+            if (d.had.contains(me)) {
+                t.addPara("You've had its reward (" + d.rewardText + ").", gray, 2f);
+            } else if (!shared) {
+                t.addPara("Its reward (" + d.rewardText + ") is kept to whoever finishes it (host settings).", gray, 2f);
+            } else if (multisector.sync.WorldStory.claimPending(d.id)) {
+                t.addPara("Asked the host for " + d.rewardText + "...", gray, 2f);
+            } else {
+                t.addButton("Claim " + d.rewardText, "story:" + d.id, BTN_W + 110f, BTN_H, 4f);
+            }
+        }
+    }
+
+    /** Rewards someone got from a story quest (whatever they were): a copy each, once, for anyone. */
+    private void storyRewards(TooltipMakerAPI t, Session s, Color gray, List<multisector.sync.StoryRewards.Reward> rewards) {
+        if (rewards.isEmpty()) return;
+        String me = s.playerName(s.getMyId());
+        boolean shared = multisector.sync.StoryRewards.rewardsShared();
+        for (multisector.sync.StoryRewards.Reward r : rewards) {
+            t.addPara("%s gave %s " + r.text + (r.date.isEmpty() ? "" : " (" + r.date + ")") + ".", 8f,
+                    Misc.getHighlightColor(), r.quest, r.by);
+            if (r.had.contains(me)) {
+                t.addPara("You've had it.", gray, 2f);
+            } else if (!shared) {
+                t.addPara("Kept to whoever got it (host settings).", gray, 2f);
+            } else if (multisector.sync.StoryRewards.claimPending(r.key)) {
+                t.addPara("Asked the host for it...", gray, 2f);
+            } else {
+                String label = r.text.length() > 40 ? r.text.substring(0, 37) + "..." : r.text;
+                t.addButton("Claim " + label, "sreward:" + r.key, BTN_W + 110f, BTN_H, 4f);
+            }
+        }
+    }
+
     private void onButton(Object id) {
         String b = String.valueOf(id);
         info = null;
+        if (b.startsWith("sreward:")) {
+            info = multisector.sync.StoryRewards.claim(b.substring(8));
+            build();
+            return;
+        }
+        if (b.startsWith("story:")) {
+            info = multisector.sync.WorldStory.claim(b.substring(6));
+            build();
+            return;
+        }
         if ("chat".equals(b)) {
             if (host != null) host.dismiss();
             ChatWindow.openSoon();
