@@ -1663,6 +1663,19 @@ Kept here so they aren't lost between test rounds:
 - **"Charged several times" / message missing (69/0.1.59):** one charge per month end in the logs, but the paused-time correction was skipped about every other month (fixed in 0.1.62, above).
 - **Not tested:** several fleets in a friend's battle and locks answered in combat (0.1.57); the "by" label on story quests (0.1.58); crash logs (0.1.61, a "Fatal: null" may still occur); commission carried over and Ctrl+Space not pausing battles (0.1.62); "Restore character..." (48); stations in the battle view (61); person bounties from the host (36); rewards by damage (70); the shared story and its quests, rewards, experience and driver (66, 72-75); Nexerelin phase 2 (39).
 
+### Still to confirm in a game (as of 0.2.1, 6 Dec)
+
+The list to test from; items leave it once a test report confirms them.
+
+- **0.2.1:** commission carried over (and standing unchanged); Ctrl+Space leaves battles running; the paused-time correction every month; the Aizawa's missiles on the joiner's view.
+- **Earlier releases:** extra fleets claimed in a friend's battle; engaging NPC fleets in a system whose owner is in battle (0.1.57); the story quest "by" label (0.1.58); crash logs, and whether "Fatal: null" still happens (0.1.61).
+- **Characters and saves:** a character already in use refused, and a character picked on a new PC; "Restore character..."; the host loading an older save; the updater's error messages.
+- **World:** pirate and Pather bases following the host's; the host's person bounties (claimed by a friend or the host, timed out, joining late).
+- **Joint battles:** stations and their modules; rewards shared by damage.
+- **Story:** the shared sector story, quests shown to everyone, rewards to claim, completion experience, the quest's driver running its system.
+- **Nexerelin:** war fleets near friends, fought, invasions failing, friends' raids reaching the host.
+- **Partly:** the fleet moving in menus (docking confirmed; Esc and F8 not).
+
 ### Pitched for 0.1.3 (agreed to note, not built)
 
 Suggested first: 1, 2, 3, 4 and 7; then 8 (above, friends' characters in the host's save) and 5. Done in 0.1.5: 2 (automatic), 3, 4, 6 (the network part), 8 and 9. Next (0.1.6): friends' characters in the host's save, the desync check, installing mods from the host. Then the shared simulation: NPC faction activity, market ownership and colonies, NPC battles a friend joins.

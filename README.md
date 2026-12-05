@@ -1,13 +1,22 @@
 # MultiSector
 
-Experimental multiplayer mod for [Starsector](https://fractalsoftworks.com/), aimed at small friend groups (2–8 players). One player hosts and runs the real game; everyone else connects to them.
+Co-op multiplayer mod for [Starsector](https://fractalsoftworks.com/), aimed at small friend groups (2–8 players). One player hosts their save; everyone else joins that same world with their own character, fleet and colonies.
 
-> **Status: early prototype.** Players share the host's world. Everyone sees the other players' fleets (with all their ships) on the map. Everyone stays on the host's date, pause is shared, and the host's fast-forward is everyone's. Planets line up. Where players are together, everyone sees the same NPC fleets: in a star system those of whoever got there first, and in hyperspace those of the nearby player who has been there longest. You can fight them, and the results reach that player's world. Battle wreckage, cargo pods and objectives (comm relays, sensor arrays and the like) are shared everywhere. Markets are shared everywhere: stock, purchases and price changes go through the host. Players can hail each other's fleets to talk and trade credits, cargo and ships. Players far apart in hyperspace each have their own hyperspace fleets.
+## Requirements
+
+- **Starsector 0.98.5a** on Windows.
+- **No library mods.** MultiSector needs no LazyLib, MagicLib, LunaLib or GraphicsLib; it uses only the game's own modding API.
+- **Everyone runs the host's mods.** You all play in the host's save, so every player needs the mods it uses, at the same versions. The launcher compares your mod list with the host's, switches yours to match (and back again later), and names any version differences. Your other mods still need their own libraries (Apex Design Collective needs MagicLib and LazyLib, for example): those are their requirements, not MultiSector's.
+- **Nexerelin is optional.** With it, the host's game runs Nexerelin's invasions, diplomacy and expeditions for everyone.
+- **A connection between players:** Hamachi is the supported setup; LAN, Tailscale and port forwarding work too.
+
+> **Status: pre-release.** Expect bugs and frequent updates; everyone needs the same MultiSector version. Players share the host's world. Everyone sees the other players' fleets (with all their ships) on the map. Everyone stays on the host's date, pause is shared, and the host's fast-forward is everyone's. Planets line up. Where players are together, everyone sees the same NPC fleets: in a star system those of whoever got there first, and in hyperspace those of the nearby player who has been there longest. You can fight them, and the results reach that player's world. Battle wreckage, cargo pods and objectives (comm relays, sensor arrays and the like) are shared everywhere. Markets are shared everywhere: stock, purchases and price changes go through the host. Players can hail each other's fleets to talk and trade credits, cargo and ships. Players far apart in hyperspace each have their own hyperspace fleets.
 
 ## Time and pause
 
 - **Pause** on the map pauses everyone, and anyone can resume. Your own menus, markets and dialogs only pause your game. The shared clock keeps going, and your date catches up when you close them.
-- **Ctrl+Space** pauses or resumes everyone from inside a dialog, market or menu, where the normal pause key doesn't reach.
+- **Ctrl+Space** pauses or resumes everyone from anywhere (a dialog, market, menu or battle), where the normal pause key doesn't reach. Battles under way keep going.
+- **Fair money:** time your own game stands still (docked, in menus or dialogs, in battles, or paused) counts as paused for your monthly income and costs, as in single player. At the month's end your salaries, stipends and colony income are counted for your active share of the month; one-off charges (combat pay, jump pay, hazard pay) stay whole.
 - **Fast-forward:** the host's. When the host fast-forwards, the world speeds up for everyone, and every game says so (the players panel, and a message). Hold fast-forward too to move at the host's speed; if you don't, your date and the planets around you still follow the host's smoothly. In a menu, the host's fast-forward goes on only while they keep holding the key. `friendsCanFastForward` lets friends speed the world up as well, but that looks jumpy on the host's game.
 - **Nobody on the map:** while everyone is in a battle, dialog or menu, the world waits instead of running on (`holdWhileEveryoneBusy`).
 - **Menus:** while you're in the cargo, refit, character or map screen, the world keeps going for you at its own speed, fast-forward included: your date keeps up, and your fleet keeps flying, following a course you plot on the map screen or the player you escort. Switch it to stay put in the Multiplayer window (F8), or with `keepMovingInMenus`.
@@ -18,13 +27,14 @@ Experimental multiplayer mod for [Starsector](https://fractalsoftworks.com/), ai
 
 - **The host comes first.** A friend's world that isn't connected to the host stays paused and keeps trying to join, so loading before the host is fine. F8 lets you stop waiting.
 - **When the host ends the session** (stops hosting or quits), friends' characters and worlds are saved and they go back to the main menu. The launcher then waits for the host and downloads their world as soon as they're back: just click Continue.
-- **Coming back as yourself:** your character in each shared world is saved separately (your own export is never overwritten): skills, portrait, officers and AI cores commanding your ships, fleet, cargo, your standing with the factions, and where you were. Next time you join that world, you're back as that character, where you left off, without choosing.
+- **Coming back as yourself:** your character in each shared world is saved separately (your own export is never overwritten): skills, portrait, officers and AI cores commanding your ships, fleet, cargo, storage, contacts, blueprints, your commission, your standing with the factions, and where you were. Next time you join that world, you're back as that character, where you left off, without choosing.
 - **Always the host's world:** if your copy doesn't match the host's (they loaded a save since), the game offers a fresh copy. One click, and the launcher fetches it; F8 has the same button.
 - **Saving:** when the host saves, everyone saves. Friends don't autosave while connected, and a friend's own save asks the host to save the world. The host can also have the world wait after loading until everyone from the last session is back (`waitForAllPlayers`).
 - **Shared:** raids and bombardments on planets, planet surveys and explored ruins, wars and peace between factions, faction bounties on star systems, and person bounties (posted by the host, the same captain and fleet for everyone; the first to win is paid). Your reputation, missions and bar events stay your own.
 - **Colonies belong to whoever founded them.** On your game, your colonies are yours to manage and pay you. On everyone else's game they belong to your faction, under the name and flag you gave it: always friendly to every player, with your standing toward NPC factions. Others can dock and trade there, not manage it. Your game runs it; their copies just show it. Everything about it is kept in the host's world: buildings and construction progress, administrator, hazard pay, growth, build queue and storage. Your faction's name, flag and hired admins are kept too, so it's all yours again next session. The host's game is where NPC factions' attacks on it count. A raid or bombardment there hits your colony too, an invasion there takes it everywhere, and nowhere else can invade it. Colonies already in the host's world before this are the host's.
 - **Nexerelin runs on the host for everyone.** On friends' games its invasions, diplomacy and expeditions stand down. Markets change hands, are founded and fall as they do on the host's game, and its news shows in everyone's intel, with a warning when your colony is the target. While you're offline the host's NPC factions leave your colonies alone (a host setting).
-- **Losing your whole fleet:** get picked up next to another player, or at the nearest friendly port.
+- **Losing your whole fleet:** get picked up next to another player, at a faction's system or at your own colony. A Recovery Corp agent at the bars sells back what you lost.
+- **One sector story:** story quests are shared. When one player starts one, everyone sees it in their intel, with who started it. World-changing outcomes happen once for everyone, story rewards can be claimed by every player, and completion experience goes to everyone who took part.
 - **No retirement.** Extended mode's forced retirement after 25-30 cycles is off, and so is retiring through the Historian, so nobody's game ends while the others play on.
 
 ## Seeing the other players
@@ -37,7 +47,7 @@ Experimental multiplayer mod for [Starsector](https://fractalsoftworks.com/), ai
 - **On the sector, system and hyperspace maps** (and in the intel screen under "Players"), every other player shows on their fleet with their name, colour and shape, and pings show on their spot.
 - **Map pings:** Alt+click on the map marks a spot for everyone for 30 seconds (one every 2 seconds, 3 at a time per player). Players elsewhere are told where, and F6 has a course there.
 - **Enemies go after every player**, not only the one whose world the system's fleets are from: a hostile fleet that sees you comes after you, and catching you opens the encounter on your game.
-- **Chat:** press **Enter** on the map, type, Enter sends to everyone. Lines show in the game's message list, in battles too.
+- **Chat:** press **Enter** on the map, type, and Enter sends to everyone and closes the window (Esc closes without sending). Lines show in the game's message list, in battles too.
 - Move or turn off the panel with `showPlayersHud`, `hudHotkey`, `hudCorner`, `hudOffsetX` and `hudOffsetY` in `data/config/multisector.json`; `playersHotkey` and `chatHotkey` change the other two keys.
 
 ## Talking and trading with other players
@@ -58,7 +68,7 @@ Experimental multiplayer mod for [Starsector](https://fractalsoftworks.com/), ai
 - **Leave the battle** at any point, even while waiting for it to start: your ships pull out, and what happened to them still comes back when it ends.
 - When the battle is over, their losses, hull damage and readiness are applied to their real fleet. Nobody is left without a ship. The battle's leader gets the game's normal recovery screen. Nobody who joined is prompted: what they can recover waits where the battle was, in a **Battle Wreckage** they can open whenever they like (like cargo pods), on the game's usual recovery screen (the usual chances, d-mods and story-point recoveries). It holds their own lost ships (for them alone) and, once the leader has taken their pick, the enemy ships the leader left (for anyone, one player at a time; what one player takes is gone for everyone). It drifts away after 520 days.
 - The view follows the battle's combat speed, so a speed-up mod (2x combat speed and the like) on the battle's game shows at the same speed. Only the battle's leader sets it, and both sides are told when it changes.
-- Not yet: loot and experience go to the battle's leader. `jointBattleView` and `jointBattleDeployAll` in `data/config/multisector.json` turn the view and full deployment off.
+- **Rewards are shared by damage**, the game's own way with allies: each player's part of the damage to the enemy scales their experience, credits and salvage. Cargo loot (weapons, fighters, commodities) is the leader's, and system and commission bounties aren't paid to joiners yet. `jointBattleView` and `jointBattleDeployAll` in `data/config/multisector.json` turn the view and full deployment off.
 
 How time sync works: [docs/design.md, section 13](docs/design.md#13-shared-time-pause-and-joining).
 
@@ -94,8 +104,8 @@ Press **F8** in the campaign, or click the **Multiplayer** button the mod adds t
 
 Change the hotkey or port in `mods/MultiSector/data/config/multisector.json`.
 
-- **Game version:** Starsector 0.98.5a-RC8 (Java 17)
-- **Dependencies:** none yet. LazyLib will be added later.
+- **Game version:** Starsector 0.98.5a (Java 17)
+- **Dependencies:** none (see Requirements).
 
 ## Building
 
