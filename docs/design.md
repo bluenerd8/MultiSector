@@ -1754,6 +1754,7 @@ Kept here so they aren't lost between test rounds:
   4. The tab is gone after leaving the market and after a save and reload, and the hold is still there after reloading.
   5. Buying while connected sends nothing to the host.
 - **Recovery Corp ship prices by fleet points** (asked for, not built): a shop tab can only set one tariff for everything in it, so ships cost the game's own price (their hull value, lowered by each d-mod) plus 50%. A price based on fleet points would need a custom buy dialog from the agent instead of the tab.
+- **Restore character sometimes fails** (0.2.4 test): the launcher says it wasn't restored, though it mostly works. Need the exact message, which shows in the launcher, not the game log. Guess: the character file is locked while the game is running.
 - **The updater:** not yet confirmed by a test report (0.1.2 is installed here; it isn't known whether by the button or by hand).
 - **Mod updates beyond MultiSector:** the launcher can match which mods are enabled, but can't install a mod the host has and the friend doesn't.
 

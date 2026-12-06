@@ -62,11 +62,18 @@ public final class StationKills extends BaseCampaignEventListener {
         MarketAPI m = BaseSync.localMarket(id); // the host's id: a base built here from the host's has its own
         if (m == null) {
             log.info("[MultiSector] " + j.optString("by") + " destroyed " + j.optString("name") + "; it's gone here already");
+            say(j);
             return;
         }
         if (!m.isHidden()) return; // a colony's station: its own industry rebuilds it
         CampaignFleetAPI station = Misc.getStationFleet(m);
-        if (station == null || !station.isAlive()) return;
+        if (station == null || !station.isAlive()) {
+            // Gone here already (we were in that battle, or it died here some other way): the intel only says the
+            // base was abandoned, so still say who did it.
+            log.info("[MultiSector] " + j.optString("by") + " destroyed " + m.getName() + "; its station is gone here already");
+            say(j);
+            return;
+        }
         SectorEntityToken entity = m.getPrimaryEntity();
         if (entity != null && entity == NpcSync.dialogTarget()) {
             WorldState.defer(j); // we're talking to it right now: once the dialog closes
@@ -77,6 +84,10 @@ public final class StationKills extends BaseCampaignEventListener {
         station.despawn(FleetDespawnReason.OTHER, null);
         log.info("[MultiSector] " + j.optString("by") + " destroyed " + m.getName() + "'s station on their game: the base"
                 + " (and any bounty on it) ends here too");
-        Session.get().notice(j.optString("by") + " destroyed " + m.getName() + ". Its bounty went to them.");
+        say(j);
+    }
+
+    private static void say(JSONObject j) {
+        Session.get().notice(j.optString("by") + " destroyed " + j.optString("name", "a base") + ". Its bounty went to them.");
     }
 }

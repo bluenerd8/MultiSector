@@ -293,7 +293,15 @@ public final class Escort implements EveryFrameScript {
         }
         float dt = lastMenuNanos == 0 ? 0f : Math.min((now - lastMenuNanos) / 1e9f, MAX_MENU_STEP);
         lastMenuNanos = now;
-        SectorEntityToken course = target >= 0 ? null : Global.getSector().getUIData().getCourseTarget();
+        // A laid-in course is only flown if the game's autopilot is on it: once the player steers by hand
+        // (followingDirectCommand) the course stays drawn but isn't followed, and a menu mustn't pick it up again.
+        // Nor once we're there: the course's end is a planet or station we've reached.
+        SectorEntityToken course = target >= 0 || ui.isFollowingDirectCommand() ? null
+                : Global.getSector().getUIData().getCourseTarget();
+        if (course != null && course.getContainingLocation() == me.getContainingLocation()
+                && Misc.getDistance(me.getLocation(), course.getLocation()) < course.getRadius() + me.getRadius() + 50f) {
+            course = null;
+        }
         if (course != null) {
             SectorEntityToken next = ui.getNextStepForCourse(course);
             if (next != null && next.getContainingLocation() == me.getContainingLocation()) {
