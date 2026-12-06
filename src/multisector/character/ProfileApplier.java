@@ -91,6 +91,7 @@ public final class ProfileApplier {
         CharacterImporter.putBackRelations(export); // ending the host's commission moved our standing
         Stipend.startFrom(export); // our own stipend, if it has time left (the host's was just taken out)
         String commission = Commission.startFrom(export); // and our own commission (the host's was ended)
+        multisector.sync.Crises.startFrom(export); // our colony crisis meter (the host's was taken out)
         if (!commission.isEmpty()) msg += " " + Character.toUpperCase(commission.charAt(0)) + commission.substring(1) + ".";
         return msg;
     }

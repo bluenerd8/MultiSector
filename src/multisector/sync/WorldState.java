@@ -138,6 +138,8 @@ public final class WorldState implements EveryFrameScript {
             sendActs(s, now);
             HostBounties.frame(s, now);
             BaseSync.frame(s, now);
+            SourceFleets.frame(s, now); // guarded places' losses, the same on every game
+            Crises.frame(s, now); // our colony crises, told to everyone
             StoryFlags.frame(s, now);
             WorldStory.frame(s, now);
             StoryQuests.frame(s, now);
@@ -182,6 +184,10 @@ public final class WorldState implements EveryFrameScript {
                 BountyClaims.apply(j);
             } else if (StationKills.handles(w)) {
                 StationKills.apply(j);
+            } else if (Crises.handles(w)) {
+                Crises.apply(j);
+            } else if (SourceFleets.handles(w)) {
+                SourceFleets.apply(j);
             } else if (BaseSync.handles(w)) {
                 BaseSync.apply(j);
             } else if (HostBounties.handles(w)) {

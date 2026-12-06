@@ -293,6 +293,49 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         return slot < 0 || slot >= SLOTS ? null : SLOT_PREFIX + slot;
     }
 
+    /**
+     * A faction id as every game reads it (comm relays, nav buoys, sensor arrays): ours ("player") or a player's
+     * ({@code multisector_captain_N}) as "@name", anything else as is. Sent raw before 0.2.3, a friend's relay was
+     * "player" on the host's game, the host's own; the friend's colony there (their colour's faction) didn't own it,
+     * so that faction's patrols took it over, and the take-over came back to the friend as someone else's.
+     */
+    static String sharedFaction(String id) {
+        if (id == null) return null;
+        if (Factions.PLAYER.equals(id)) {
+            String me = me(Session.get());
+            return me == null || me.isEmpty() ? id : "@" + me;
+        }
+        if (!isPlayersFaction(id)) return id;
+        String owner = null;
+        JSONObject slots = slots();
+        Iterator<?> it = slots.keys();
+        while (it.hasNext()) {
+            String n = (String) it.next();
+            if (!id.equals(SLOT_PREFIX + slots.optInt(n, -1))) continue;
+            if (owner != null) return id; // two players on one faction (more than ten): can't say whose
+            owner = n;
+        }
+        return owner == null ? id : "@" + owner;
+    }
+
+    /** Back from {@link #sharedFaction}: that player's faction here ("player" for us), or null if not known yet. */
+    static String localFaction(String shared) {
+        if (shared == null || !shared.startsWith("@")) return shared;
+        Session s = Session.get();
+        String owner = shared.substring(1);
+        if (owner.equals(me(s))) return Factions.PLAYER;
+        return isHost(s) ? assign(s, owner) : factionOf(owner);
+    }
+
+    /** Our own colour's faction on our own game is us: an objective in it (taken over before 0.2.3) is ours again. */
+    static boolean ownedBack(SectorEntityToken objective) {
+        String mine = factionOf(me(Session.get()));
+        if (mine == null || objective.getFaction() == null || !mine.equals(objective.getFaction().getId())) return false;
+        objective.setFaction(Factions.PLAYER);
+        log.info("[MultiSector] " + objective.getName() + " was our colour's faction's (taken over by mistake): ours again");
+        return true;
+    }
+
     /** Host: a faction for a player who has none yet, the one in their mark's colour if it's free. */
     private static String assign(Session s, String owner) {
         JSONObject slots = slots();

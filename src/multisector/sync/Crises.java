@@ -1,0 +1,279 @@
+package multisector.sync;
+
+import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
+import com.fs.starfarer.api.impl.campaign.intel.events.EventFactor;
+import com.fs.starfarer.api.impl.campaign.intel.events.HostileActivityEventIntel;
+import com.fs.starfarer.api.impl.campaign.intel.group.FGAction;
+import com.fs.starfarer.api.impl.campaign.intel.group.GenericRaidFGI;
+import multisector.net.Session;
+import org.apache.log4j.Logger;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Colony crises: each player's own, run on their own game, and told to everyone.
+ *
+ * <p>The game keeps one "colony crises" meter per player ({@link HostileActivityEventIntel}, 600 points). It fills
+ * each month from that player's own colonies; at 300 a minor event, at 600 a crisis, then a reset. Another
+ * player's colonies are their colour's faction here, so they never count towards ours. Crises are mostly fleet
+ * operations aimed at the player ({@link GenericRaidFGI#isPlayerTargeted}).
+ *
+ * <ul>
+ * <li><b>Carried over</b> in the character file (same world only): the meter's points. A friend's fresh copy had
+ *     the host's meter, and the host's crisis fleets going for the host's colonies; both are taken out
+ *     ({@link #dropHosts}), and the friend's own points put back ({@link #startFrom}).</li>
+ * <li><b>Told to everyone</b> ({@code {"e":"world","w":"crisis"}}): the meter passing the minor event mark, a
+ *     reset, and each crisis operation's stages (assembling, on its way, at the target, over). Shown as a map
+ *     message and a chat line in the player's colour; the latest is kept per player for the players window.</li>
+ * </ul>
+ */
+public final class Crises {
+
+    private static final Logger log = Global.getLogger(Crises.class);
+    public static final String KEY = "crisis";
+    private static final String W = "crisis";
+    private static final long SCAN_NANOS = 5_000_000_000L;
+    private static final long STATUS_NANOS = 60_000_000_000L;
+
+    private static long nextScan, nextStatus;
+    private static boolean primed;
+    private static int band = -1, lastProgress = -1;
+    private static final Map<IntelInfoPlugin, String> ops = new IdentityHashMap<IntelInfoPlugin, String>();
+    /** Each other player's latest, for the players window. */
+    private static final Map<Integer, String> status = new ConcurrentHashMap<Integer, String>();
+
+    private Crises() {
+    }
+
+    public static void forget() {
+        nextScan = nextStatus = 0;
+        primed = false;
+        band = lastProgress = -1;
+        ops.clear();
+        status.clear();
+    }
+
+    static boolean handles(String w) {
+        return W.equals(w);
+    }
+
+    /** Another player's crisis news: "" if none heard. */
+    public static String statusOf(int player) {
+        String s = status.get(player);
+        return s == null ? "" : s;
+    }
+
+    // ---------------------------------------------------------------- carried over
+
+    /** Our meter, for the character file (null if we have none). */
+    public static JSONObject current() {
+        try {
+            HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+            if (ha == null || ha.isEnded()) return null;
+            return new JSONObject().put("progress", ha.getProgress());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A friend's fresh copy: the host's meter and the host's crisis fleets aren't ours. */
+    public static String dropHosts() {
+        List<String> done = new ArrayList<String>();
+        try {
+            HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+            if (ha != null && ha.getProgress() > 0) {
+                done.add("crisis meter (" + ha.getProgress() + " points)");
+                ha.setProgress(0);
+            }
+            int n = 0;
+            for (IntelInfoPlugin i : new ArrayList<IntelInfoPlugin>(Global.getSector().getIntelManager().getIntel())) {
+                if (!(i instanceof GenericRaidFGI)) continue;
+                GenericRaidFGI g = (GenericRaidFGI) i;
+                if (g.isEnded() || g.isEnding() || !g.isPlayerTargeted()) continue;
+                g.abort();
+                n++;
+            }
+            if (n > 0) done.add(n + " crisis operation" + (n == 1 ? "" : "s") + " against the host's colonies");
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't take the host's colony crises out of this copy", e);
+        }
+        return done.isEmpty() ? "" : String.join(", ", done);
+    }
+
+    /** Our own meter back from the character file (same world only). */
+    public static void startFrom(JSONObject export) {
+        JSONObject c = export.optJSONObject(KEY);
+        if (c == null) return;
+        try {
+            if (!Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""))) return;
+            HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+            if (ha == null) {
+                log.info("[MultiSector] no colony crisis meter here yet; ours (" + c.optInt("progress") + ") starts again");
+                return;
+            }
+            int p = Math.max(0, Math.min(ha.getMaxProgress(), c.optInt("progress", 0)));
+            ha.setProgress(p);
+            log.info("[MultiSector] our colony crisis meter is back: " + p + " of " + ha.getMaxProgress());
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't put our colony crisis meter back", e);
+        }
+    }
+
+    // ---------------------------------------------------------------- told to everyone
+
+    static void frame(Session s, long now) {
+        if (now - nextScan < 0) return;
+        nextScan = now + SCAN_NANOS;
+        try {
+            scan(s, now);
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't check our colony crises", e);
+        }
+    }
+
+    private static void scan(Session s, long now) throws Exception {
+        String meter = "";
+        HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+        if (ha != null && !ha.isEnded()) {
+            int p = ha.getProgress();
+            int max = ha.getMaxProgress();
+            int minorAt = ha.getRequiredProgress(HostileActivityEventIntel.Stage.MINOR_EVENT);
+            int b = minorAt > 0 && p >= minorAt ? 1 : 0;
+            String top = topFactor(ha);
+            meter = "crisis meter " + p + "/" + max + (top.isEmpty() ? "" : ", mostly " + top);
+            if (primed && lastProgress >= 0 && p < lastProgress - 100) {
+                send(s, "their colony crisis meter was reset (" + p + "/" + max + ")", meter);
+            } else if (primed && band >= 0 && b > band) {
+                send(s, "their colony crisis meter passed the minor event mark (" + p + "/" + max + ")"
+                        + (top.isEmpty() ? "" : "; most pressure from " + top), meter);
+            }
+            band = b;
+            lastProgress = p;
+        }
+        for (IntelInfoPlugin i : Global.getSector().getIntelManager().getIntel()) {
+            if (!(i instanceof GenericRaidFGI)) continue;
+            GenericRaidFGI g = (GenericRaidFGI) i;
+            if (!g.isPlayerTargeted()) continue;
+            boolean over = g.isEnded() || g.isEnding();
+            if (over && !ops.containsKey(g)) continue;
+            String st = state(g);
+            String old = ops.put(g, st);
+            if (st.equals(old)) continue;
+            String text = describe(g, st);
+            if (primed || !over) {
+                if (primed) send(s, text, meter);
+                log.info("[MultiSector] our colony crisis: " + text);
+            }
+        }
+        // Ended ones, once told.
+        for (java.util.Iterator<Map.Entry<IntelInfoPlugin, String>> it = ops.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<IntelInfoPlugin, String> e = it.next();
+            if (e.getValue().startsWith("over")) it.remove();
+        }
+        if (!primed) {
+            primed = true; // what was already going on at load: kept quiet, the players window still shows it
+        }
+        if (now - nextStatus > 0) {
+            nextStatus = now + STATUS_NANOS;
+            String ongoing = "";
+            for (Map.Entry<IntelInfoPlugin, String> e : ops.entrySet()) {
+                ongoing = describe((GenericRaidFGI) e.getKey(), e.getValue());
+                break;
+            }
+            String line = ongoing.isEmpty() ? meter : ongoing + (meter.isEmpty() ? "" : "; " + meter);
+            if (!line.isEmpty()) {
+                s.sendWorldEvent(new JSONObject().put("e", "world").put("w", W).put("p", s.getMyId())
+                        .put("status", line).put("quiet", true).toString());
+            }
+        }
+    }
+
+    private static void send(Session s, String text, String meter) throws Exception {
+        s.sendWorldEvent(new JSONObject().put("e", "world").put("w", W).put("p", s.getMyId())
+                .put("text", text).put("status", meter.isEmpty() ? text : text + "; " + meter).toString());
+        log.info("[MultiSector] told everyone about our colony crisis: " + text);
+    }
+
+    static void apply(JSONObject j) {
+        int p = j.optInt("p", -1);
+        Session s = Session.get();
+        if (p < 0 || p == s.getMyId()) return;
+        String st = j.optString("status", "");
+        if (!st.isEmpty()) status.put(p, st);
+        if (j.optBoolean("quiet")) return;
+        String text = j.optString("text", "");
+        if (text.isEmpty()) return;
+        String who = s.playerName(p);
+        Social.news(p, who == null || who.isEmpty() ? "Player " + p : who, text);
+    }
+
+    // ---------------------------------------------------------------- describing
+
+    private static String state(GenericRaidFGI g) {
+        if (g.isAborted()) return "over: called off";
+        if (g.isEnded() || g.isEnding()) {
+            if (g.isSucceeded()) return "over: it succeeded";
+            if (g.isFailed()) return "over: beaten back";
+            return "over";
+        }
+        if (!g.isSpawnedFleets()) return "assembling";
+        FGAction a = g.getCurrentAction();
+        if (a != null && GenericRaidFGI.PAYLOAD_ACTION.equals(a.getId())) return "at the target";
+        return "on its way";
+    }
+
+    private static String describe(GenericRaidFGI g, String st) {
+        String name = g.getBaseName();
+        String where = "";
+        try {
+            if (g.getParams() != null && g.getParams().raidParams != null && g.getParams().raidParams.where != null) {
+                where = g.getParams().raidParams.where.getBaseName();
+            }
+        } catch (RuntimeException ignored) {
+            // no place, then
+        }
+        String eta = "";
+        if (st.equals("assembling") || st.equals("on its way")) {
+            try {
+                float days = g.getETAUntil(GenericRaidFGI.PAYLOAD_ACTION);
+                if (days > 0f) eta = String.format(Locale.ROOT, ", about %.0f days out", days);
+            } catch (RuntimeException ignored) {
+                // no estimate
+            }
+        }
+        return (name == null || name.isEmpty() ? "a crisis operation" : name) + " against their colonies"
+                + (where.isEmpty() ? "" : " in " + where) + ": " + st + eta;
+    }
+
+    /** The factor adding the most to the meter now, by its own description. */
+    private static String topFactor(HostileActivityEventIntel ha) {
+        EventFactor best = null;
+        int most = 0;
+        for (EventFactor f : ha.getFactors()) {
+            try {
+                if (f.isOneTime()) continue;
+                int p = f.getProgress(ha);
+                if (p > most) {
+                    most = p;
+                    best = f;
+                }
+            } catch (RuntimeException ignored) {
+                // a mod's factor that can't say
+            }
+        }
+        if (best == null) return "";
+        try {
+            String d = best.getDesc(ha);
+            return d == null ? "" : d.trim();
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+}

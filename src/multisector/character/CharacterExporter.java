@@ -76,6 +76,8 @@ public final class CharacterExporter {
         if (stipend > 0f) root.put(Stipend.KEY, stipend); // our Galatia Academy stipend's days left
         JSONObject commission = Commission.current();
         if (commission != null) root.put(Commission.KEY, commission); // our commission, taken up again in this world
+        JSONObject crisis = multisector.sync.Crises.current();
+        if (crisis != null) root.put(multisector.sync.Crises.KEY, crisis); // our colony crisis meter, in this world
 
         // Officers first, so ships can point at them by index.
         List<OfficerDataAPI> officers = fleet.getFleetData().getOfficersCopy();

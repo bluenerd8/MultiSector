@@ -209,6 +209,7 @@ public final class WorldObjects implements EveryFrameScript {
         }
         for (CustomCampaignEntityAPI c : loc.getCustomEntities()) {
             if (c.getId() == null || kind(c) == null) continue;
+            if (OBJECTIVE.equals(kind(c))) ColonySync.ownedBack(c);
             if (PODS.equals(kind(c)) && c.getCargo() == null) {
                 broken(c);
                 continue;
@@ -286,7 +287,8 @@ public final class WorldObjects implements EveryFrameScript {
             j.put("e", event).put("loc", locId).put("id", e.getId()).put("kind", k);
             j.put("type", e.getCustomEntityType() == null ? "" : e.getCustomEntityType());
             j.put("name", e.getName() == null ? "" : e.getName());
-            j.put("faction", e.getFaction() == null ? Factions.NEUTRAL : e.getFaction().getId());
+            // A player's faction goes by the player's name: each game has its own id for it.
+            j.put("faction", e.getFaction() == null ? Factions.NEUTRAL : ColonySync.sharedFaction(e.getFaction().getId()));
             j.put("x", e.getLocation().x).put("y", e.getLocation().y);
             j.put("vx", e.getVelocity().x).put("vy", e.getVelocity().y);
             if (e.getOrbit() != null && e.getOrbitFocus() != null && e.getOrbitFocus().getId() != null) {
@@ -457,7 +459,9 @@ public final class WorldObjects implements EveryFrameScript {
             String type = j.optString("type");
             if (type.isEmpty() || Global.getSettings().getCustomEntitySpec(type) == null) return null;
             String name = j.optString("name", "");
-            e = loc.addCustomEntity(id, name.isEmpty() ? null : name, type, j.optString("faction", Factions.NEUTRAL));
+            String faction = ColonySync.localFaction(j.optString("faction", Factions.NEUTRAL));
+            if (faction == null || Global.getSector().getFaction(faction) == null) faction = Factions.NEUTRAL;
+            e = loc.addCustomEntity(id, name.isEmpty() ? null : name, type, faction);
         } else {
             return null; // can't rebuild that kind
         }
@@ -572,8 +576,8 @@ public final class WorldObjects implements EveryFrameScript {
             if (o != null) p.getParams().density = (float) o.optDouble("density", p.getParams().density);
             if (j.optBoolean("scavenged")) p.setScavenged(true);
         } else if (OBJECTIVE.equals(kind) || STABLE.equals(kind)) {
-            String f = j.optString("faction", "");
-            if (!f.isEmpty() && Global.getSector().getFaction(f) != null && !f.equals(e.getFaction().getId())) {
+            String f = ColonySync.localFaction(j.optString("faction", ""));
+            if (f != null && !f.isEmpty() && Global.getSector().getFaction(f) != null && !f.equals(e.getFaction().getId())) {
                 e.setFaction(f);
             }
             CustomCampaignEntityPlugin p = e.getCustomPlugin();

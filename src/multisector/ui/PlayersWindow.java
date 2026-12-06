@@ -91,6 +91,8 @@ public final class PlayersWindow extends BaseCustomDialogDelegate implements Dia
             String doing = pi == null || pi.doing == null ? "" : pi.doing;
             t.addPara("%s (" + PlayersHud.shapeName(p.id) + ")   " + where + (doing.isEmpty() ? "" : "   (" + doing + ")")
                     + (p.pingMs >= 0 ? "   " + p.pingMs + " ms" : ""), 10f, Social.colorOf(p.id), p.name);
+            String crisis = multisector.sync.Crises.statusOf(p.id);
+            if (!crisis.isEmpty()) t.addPara("Colony crises: " + crisis, gray, 2f);
             boolean here = PuppetManager.fleetOf(p.id) != null;
             if (here) {
                 t.addButton("Go to", "go:" + p.id, BTN_W, BTN_H, 4f);

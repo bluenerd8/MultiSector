@@ -183,6 +183,12 @@ public final class Social implements EveryFrameScript {
         add(new Line(s.getMyId(), "You", t));
     }
 
+    /** News about a player (their colony crisis...): a line in the chat and the message list, in their colour. */
+    public static void news(int player, String name, String text) {
+        add(new Line(player, name, text));
+        show(player, name, text, null);
+    }
+
     /** The last lines, oldest first. */
     public static List<Line> lines() {
         synchronized (lines) {

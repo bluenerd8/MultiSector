@@ -107,6 +107,8 @@ public final class HostLeftovers {
         } catch (RuntimeException e) {
             log.warn("[MultiSector] couldn't clear the host's production orders", e);
         }
+        String crises = Crises.dropHosts(); // the host's crisis meter and the fleets going for its colonies
+        if (!crises.isEmpty()) done.add(crises);
         int agents = Nex.dropHostAgents();
         if (agents > 0) done.add(agents + " Nexerelin agent" + (agents == 1 ? "" : "s"));
         log.info("[MultiSector] the host's money matters taken out of this copy: " + (done.isEmpty() ? "none" : done));

@@ -1048,7 +1048,11 @@ public class NpcSync implements EveryFrameScript {
     private void releaseAll() {
         if (driven.isEmpty() && hidden.isEmpty() && zone == null) return;
         for (Driven d : driven.values()) release(d);
-        for (Map.Entry<CampaignFleetAPI, Hidden> e : hidden.entrySet()) unhide(e.getKey(), e.getValue());
+        // Guarded places' fleets over what they may have now (cleared on the driver's game): gone, not shown.
+        Set<CampaignFleetAPI> trimmed = SourceFleets.trimHidden(hidden.keySet());
+        for (Map.Entry<CampaignFleetAPI, Hidden> e : hidden.entrySet()) {
+            if (!trimmed.contains(e.getKey())) unhide(e.getKey(), e.getValue());
+        }
         if (zone != null) log.info("[MultiSector] stopped following NPC fleets (" + driven.size() + " followed, "
                 + hidden.size() + " hidden)");
         driven.clear();

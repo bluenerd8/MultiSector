@@ -446,7 +446,7 @@ Each game checks the place its player is in once a second. When an object of the
 
 Objects created elsewhere get the same id, so later changes reach them. Arriving somewhere only takes stock, so nothing already there is reported as new. Changes we apply update what we've seen, so they don't echo back. Changes to the object the player is in a dialog with wait until the dialog closes. Mission-critical objects (`$missionImportant`) are left alone.
 
-Known gaps: objects aren't locked while salvaged, so two players salvaging the same thing at the same moment can both get the loot. Objects owned by "the player" belong to each player's own player faction on their game.
+Known gaps: objects aren't locked while salvaged, so two players salvaging the same thing at the same moment can both get the loot. Objects owned by a player go by that player's name (`"@name"`, section 76): their own game shows them as "player", every other game as their colour's faction.
 
 ### Player fleets are enforced
 
@@ -1600,6 +1600,90 @@ One player's game runs each system (`ZonePlanner`), normally the first there. A 
 
 **Not tested in a game yet.**
 
+## 76. Players' relays and buoys stay theirs (`ColonySync.sharedFaction`, `ObjectiveGuard`), 0.2.3
+
+**Reported (6 Dec):** in a system with a friend's colony, the friend's colour faction kept taking over the friend's own nav buoys and comm relays.
+
+**Cause:** objectives were synced with their raw faction id. A relay the friend built is "player" on their game, so on the host's game it was "player" too, which there means the host. The friend's colony on the host's game belongs to their colour faction (`multisector_captain_N`). The game's patrol AI (`BaseAssignmentAI.checkObjectiveAction`) takes over any objective whose owner, even a friendly one, has no colony in the system. So the colour faction's patrols took the "host's" relay. The take-over then synced back to the friend as `multisector_captain_N`, which on their own game is someone else.
+
+**Fix:**
+- `WorldObjects` sends an objective's owner as `ColonySync.sharedFaction`: "player" or a player's colour faction becomes `"@name"`. NPC factions go as is. On arrival, `localFaction` turns `"@name"` back into "player" (it's us) or that player's colour faction. The host assigns one if needed; a friend that doesn't know the faction yet leaves an update alone and creates the object as neutral.
+- `ObjectiveGuard` (an `ObjectiveEventListener`) undoes any take-over between players' factions ("player" and the colour factions), whichever way. Our own patrols ("player") would take a friend's relay the same way. A player taking one by hand, in the objective's own dialog, still can. It logs once per objective, since a patrol keeps trying.
+- Repair: while scanning, an objective in our own colour faction on our own game becomes "player" again (`ColonySync.ownedBack`). This covers relays already taken over.
+
+**Not tested in a game yet.** To check: a friend builds a relay in their colony's system; the host visits; it stays the friend's on both games. The log shows "tried to take over" rather than the relay changing hands.
+
+## 77. One set of fleets for everyone: shared routes, the bucket, borrowing a busy driver's system (agreed direction, 6 Dec; not built)
+
+Worked out with the user on 6 Dec. Nothing here is built yet. The order is at the end.
+
+### The problems
+- **A busy driver freezes the system.** One game runs each system (`ZonePlanner`). When that driver's campaign stops (battle, docked, a dialog, a menu, the map paused), their NPC fleets stop, and everyone following them sees a frozen system. This is the same for the host and for friends: every game keeps sending its last position, so the planner never moves the system on. A campaign day is about 10 s of real time, so a 3-minute battle is about 18 game days of nothing moving.
+- **Each game rolls its own world.** The base game plans almost every routine fleet (patrols, traders, smugglers, pirate raiders, scavengers) as a *route*: a source market, a seed, and a timed schedule (`RouteManager`). A route only becomes a real fleet within 1.6 ly of the player. It turns back into a plan when it's over 4 ly away and unseen for 30+ days, or over 3 ly away and unseen for 60+ days. Routes from the save match on every game (a friend's copy starts with the host's). Every route made afterwards is rolled separately on each game. That's where the extra fleets and stand-ins come from.
+
+### What the engine lets us change
+Not the combat freeze: the whole campaign stops while a battle runs. Advancing fleets by hand from inside a battle (`SectorEntityToken.advance`) was considered and set aside, because it runs only part of the campaign and an NPC that engages someone mid-battle could crash the game. These, though, can be changed:
+- `RouteManager`'s spawn and despawn distances (public statics, but shared with every mod);
+- `RouteManager` itself: `getInstance()` reads it from sector memory, so a subclass placed there takes over;
+- a fleet's id (`setId`) and `setNoAutoDespawn`;
+- a route's source, market, seed, schedule and active fleet (getters, or `privateLookupIn`);
+- each route's spawner (can be wrapped).
+
+### Agreed design
+
+**1. Ids from the route seed.** A fleet built from a route gets an id made from its route's source and seed. The same route gives the same fleet id on every game, and again after a respawn.
+
+**2. Two kinds of route.**
+- **World routes**, made per market or sector-wide regardless of players: military base patrols, trade, Nexerelin operations. Vanilla already caps them. The **host keeps the ledger**: friends' world-route managers are held, as base managers are now (`BaseSync`, `hostOnlyEventManagers`). The host sends each new route (source, seed, schedule, owning manager, custom data), and each game creates it with its own matching manager as the spawner. This isn't the host authoring everything. It makes the world have one set of routes instead of one per player. Mods' unknown route data falls back to the mod's manager running locally, as now.
+- **Player-local spawns**, which exist because a player is near: roaming pirates and Pathers, scavengers, fleets aimed at one player (the Persean League blockade, pirate revenge fleets, a colony crisis's fleets, vengeance fleets), and mods' spawns around the player. The player's game **pushes them to the host**, which keeps track of them and passes them to everyone. They're tagged with who they belong to. If that player goes offline, the host lets them run out or carries them on (the war fleet code already spawns routes near other players).
+
+**3. The bucket: a soft budget per area.** The host admits player-local spawns against a budget per area: a star system, or a cell about 2 ly across in hyperspace. One player in an area gets the vanilla amount. Each extra player in the same area adds about +50%, not +100%. Proposals over budget are dropped quietly. With few players the world is simply a little quieter. The numbers are a config setting and logged, to tune from sessions.
+
+**4. A fleet stays the same fleet, whoever is near.** As in vanilla, a fleet made real by any player's proximity stays real while it's within *any* player's stick-around range. It only drops back to a plan when it's far from *all* players and unseen by all of them for the vanilla days. Its state (ships lost, position, orders) carries from whoever spawned it to whoever meets it next. A **state ledger per route** on the host holds the losses and last orders; whichever game spawns that route's fleet next applies it. That also stops a respawn from coming back at full strength, which vanilla allows.
+
+**5. Who runs the real fleets: proximity.**
+- In a system, the driver: first there, or a priority claim (a raid on their colony, a story quest they're driving, a crisis operation).
+- In hyperspace, the nearest player or group driver (the current 2 ly / 2.75 ly rule).
+- With nobody near, nobody runs it: the route ticks as a plan, the same on every game, since its schedule is time-based and the date is shared.
+- A fleet moving from one player's area to another's is a hand-off of state, not a different fleet.
+
+**6. Borrow and hand back, for a busy driver.**
+- **Trigger:** the driver D's campaign is stopped (the paused-time check, `DockedTime.pausedNow`) for longer than a grace period: about 20 s in a battle, about 45 s docked, in dialogs or in menus. Each game reports "stopped" with its position.
+- **Borrow:** the next player in line, B, runs the system. With items 1–2, B already has D's fleets with the same ids, so B's AI simply carries on. D's snapshot adds what B can't know: each fleet's full order list and the AI memory flags. Fleets B lacks become temporary pinned copies; scripted fleets stay held stand-ins. D's arrivals and launches due during the borrow happen on B from D's plans. B's own extra fleets in that system stay hidden and never interact.
+- **During:** fights with borrowed fleets go through B; losses are recorded. Fleets in D's battle and D's special fleets (missions, story, crises) stay held. Borrowed fleets ignore D's puppet.
+- **Hand back:** D is running again and asks. B keeps running until D has applied B's final record and confirmed; then the planner switches back. The record holds positions, orders, losses, destroyed fleets, fleets that left and where to, new fleets linked to D's routes, and each route's schedule progress. D writes it over its own world, which sat still meanwhile, so nothing needs reconciling. Positions jump behind D's screen change.
+- **Safe fallbacks:** no snapshot means no borrow (frozen, as today). No record means D resumes its own state. A fleet with incomplete data stays held.
+- **Edges:** B leaving or stopping too passes the borrow to the next player, or back to D early. While a hand back is pending, nobody can start a fight with a borrowed fleet. If D disconnects, B keeps the copies while it drives and drops them when it leaves.
+- **Mod fleets**, classified at snapshot time: route-run (continued), fleet group operations (held; they're D's), plain assignment lists (continued from the copied orders), custom scripts (held).
+
+**7. Colony crises.** A crisis runs on its owner's game only. While a crisis operation is active, the owner's game claims the attacked system wherever the owner is (top priority) and publishes its fleets, so friends can defend it. Stage broadcasts and per-player crisis intel are in 0.2.3.
+
+### Order
+1. **Logging first:** each game logs which managers create routes and how many, per area, to sort mods' managers into world and player-local before building.
+2. **0.2.4a:** ids from the route seed; the host's ledger for world routes (vanilla types first); the per-route state ledger.
+3. **0.2.4b:** the bucket for player-local spawns, with the per-area budget.
+4. **0.2.5:** borrow and hand back; the crisis owner's game runs the attacked system.
+
+## 78. Colony crises told to everyone; guarded places' losses shared (`Crises`, `SourceFleets`), 0.2.3
+
+### Colony crises (`Crises`)
+Each player's crisis meter (`HostileActivityEventIntel`, 600 points, a minor event at 300) runs on their own game and only counts their own colonies. Other players' colonies are their colour's faction there.
+- **Carried over** in the character file (`"crisis":{"progress":n}`, same world only, as the commission). `HostLeftovers.clear` takes the host's meter out of a friend's fresh copy (set to 0) and calls off the host's player-targeted crisis operations there (`GenericRaidFGI.abort`). `ProfileApplier` then puts the friend's own points back (`Crises.startFrom`). Old character files have no meter: the friend starts at 0.
+- **Told to everyone** (`{"e":"world","w":"crisis"}`, every 5 s check): the meter passing the minor event mark (with the factor adding most), a reset (a drop of over 100), and each player-targeted crisis operation's stage: assembling, on its way (with days to the target), at the target, over (succeeded, beaten back, called off). Shown on the other games as a chat line and map message in the player's colour (`Social.news`). What was already going on at load is kept quiet. Once a minute a quiet status goes too, shown in F6 under the player ("Colony crises: ...").
+- **Not yet:** the Hegemony AI inspection isn't a fleet-group operation (it's its own intel), so it isn't announced yet; permanent crisis deals (Pather agreement, pirate king) aren't carried over; the "on X's behalf" bribe and the owner's game running the attacked system are section 77's.
+
+### Guarded places' losses (`SourceFleets`)
+**Reported (6 Dec):** players cleared a dangerous system; when the driver left, the last player there was suddenly surrounded by full-strength fleets.
+
+**Cause:** fleets guarding a place (Remnant stations, and mods built on vanilla's `SourceBasedFleetManager`) are kept up to a number around their station, fewer for each lost lately (`destroyed`, wearing off one fleet per `respawnDelay` days). Each game had its own count and its own fleets. A follower's game spawned a full set near the station, hidden while it followed the driver. When the driver left, the follower became the driver and its hidden fleets came back at full count.
+
+**Fix:**
+- Every 3 s each game compares its managers' `destroyed` (read and written through `privateLookupIn`) with what everyone last heard, keyed by the station's entity id. Higher (fleets lost here) goes to everyone (`"w":"srcfleets"`, with the game time), and every game raises its own count to it, worn off for the days since. The wearing off runs on every game with the shared date.
+- Before a follower gets its hidden fleets back (`NpcSync.releaseAll`), `SourceFleets.trimHidden` removes, unseen, those from a guarded place over what it may have now (as the manager works it out: closeness, minus every game's losses). Logged: "<station>: N of our hidden fleets removed before showing ours".
+- Not covered: route fleets (pirate base patrols and the like; section 77), and managers not built on `SourceBasedFleetManager` (Underworld's Cabal uses `DisposableFleetManager`).
+
+**Not tested in a game yet.** To check: two players at a Remnant station, the driver kills fleets, the follower's log shows "fleets lost at ... on another game", the driver leaves, and the follower's log shows the trim, with no armada. And: a friend with colonies sees "Colony crises: ..." for the host in F6, and a crisis stage message.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
@@ -1611,6 +1695,8 @@ Kept here so they aren't lost between test rounds:
      **Integrity:** each record carries a format version, the player, the world seed, a sequence number and a checksum. The host answers with the sequence and checksum, and the friend's game sends again until it does. An older sequence never replaces a newer one. A record is applied only to its own world seed. On load it's checked and parsed whole before anything is applied (all or nothing, and the player is told why if not). The host also writes a readable backup to `saves/common`, never loaded, for recovery by hand.
   4. **Passing a contract:** the owner's game sends the mission's record to another player, whose game rebuilds it, and the owner's ends.
 
+- **One set of fleets for everyone (section 77, agreed 6 Dec):** route logging, then ids from the route seed, the host's route ledger and per-route state ledger (0.2.4a), the bucket for player-local spawns (0.2.4b), then borrow and hand back for a busy driver, and the crisis owner's game running the attacked system (0.2.5).
+- **Colony crises:** meter carryover, the host's meter out of fresh copies, and stage broadcasts with the F6 line are built (section 78, 0.2.3). Still to do: the Hegemony AI inspection announced; permanent crisis deals carried over; a per-player crisis intel under the Players tag; bribing or fighting another player's inspection on their behalf (section 77).
 - **NPC factions' own activity:** Nexerelin's part is the host's from 0.1.18 (phase 1, section 35). Pirate and Pather bases and their bounties are the host's from section 62. Still each game's own: the vanilla game's raids and expeditions, inspections, and commodity events (next, in that order).
 - **Nexerelin phase 2: built, not yet tested** (section 39). All three parts are in: war fleets near every player and fightable by anyone, NPC markets' state from the host, and a friend's raids, bombardments and agents going up to it.
   - **Left over:**
