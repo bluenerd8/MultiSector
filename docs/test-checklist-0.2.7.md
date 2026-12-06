@@ -1,17 +1,18 @@
-# MultiSector 0.2.6: test session checklist
+# MultiSector 0.2.7: test session checklist
 
-Everyone on **0.2.6** (check the version in the launcher). After the session, everyone sends their logs the usual way. Note who was host, and roughly when anything odd happened. The log lines below are in `starsector.log`; search for the text in quotes.
+Everyone on **0.2.7** or newer (hot updates are 0.2.7_1, 0.2.7_2 ...) (check the version in the launcher). After the session, everyone sends their logs the usual way. Note who was host, and roughly when anything odd happened. The log lines below are in `starsector.log`; search for the text in quotes.
 
 Tick what worked, cross what didn't, and add a line about what you saw. Items confirmed in the first session have been taken off the list.
 
 ## Results so far (first session, host's log checked)
 - No MultiSector warnings or errors in the host's log, and no "Fatal: null".
-- Fixed since, to retest in 0.2.5 and 0.2.6 (see **Retest** below): the fleet resuming its course in menus, and no notice for a base destroyed by someone else.
+- Fixed since, to retest in 0.2.5 to 0.2.7 (see **Retest** below): the fleet resuming its course in menus, and no notice for a base destroyed by someone else.
 - Still needed: the **friends' logs** (census, crises, "fleets lost at", "hidden fleets removed", bounty notices, Aizawa missiles), and the exact wording of the "not restored" message from Restore character.
 
-## Retest (fixed in 0.2.5 and 0.2.6)
+## Retest (fixed in 0.2.5 to 0.2.7)
 - [ ] In a menu (cargo, refit, Esc, F8), your fleet keeps flying only what you last told it. Plot a course, click somewhere else to steer off it, open a menu: the fleet must **not** turn back onto the course. With the course still being followed, it keeps flying it.
 - [ ] A Pirate or Pather base destroyed by one player: **everyone** gets a chat line "X destroyed <base>. Its bounty went to them.", including whoever fought alongside them.
+- [ ] **Colony patrols in the owner's colour** (0.2.7): in a friend's colony system, the host sees the friend's patrols in the friend's colour, never as "Your ..." fleets. The friend sees their own colony's patrols as their own, not in a pink or other colour faction.
 - [ ] **Story fleets, anyone can face them** (0.2.6): with one player driving a story quest (its system, e.g. The Usurpers in Askonia), **another** player engages the quest's fleet. They get the normal fight, not "this is X's mission target". After they win, the quest moves on for everyone, the driver included. There's only one copy of the fleet: no "<player>'s mission target ... in battle with them" left behind. Their log: "is part of the story quest".
 
 ## 1. Basics (everyone, the whole session)

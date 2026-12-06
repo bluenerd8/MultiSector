@@ -415,7 +415,9 @@ public class NpcSync implements EveryFrameScript {
             st.put(m.getRepairTracker().isMothballed() ? 1 : 0);
             ships.put(st);
         }
-        String faction = f.getFaction() == null ? "" : f.getFaction().getId();
+        // As every game reads it: our own faction ("player") goes as us, a player's colour faction as that player.
+        // Sent raw, a friend's colony patrols were "player" on the host's game: the host's own ("Your Fast Picket").
+        String faction = f.getFaction() == null ? "" : ColonySync.sharedFaction(f.getFaction().getId());
         String extra = "";
         try {
             org.json.JSONObject x = new org.json.JSONObject().put("s", ships);
@@ -866,9 +868,10 @@ public class NpcSync implements EveryFrameScript {
             fill(f, info);
         }
         if (!info.name.isEmpty() && !info.name.equals(f.getName())) f.setName(info.name);
-        if (!info.faction.isEmpty() && (f.getFaction() == null || !info.faction.equals(f.getFaction().getId()))) {
+        String fac = localFaction(info.faction);
+        if (fac != null && (f.getFaction() == null || !fac.equals(f.getFaction().getId()))) {
             try {
-                f.setFaction(info.faction, true);
+                f.setFaction(fac, true);
             } catch (RuntimeException e) {
                 // a faction this game doesn't have: keep ours
             }
@@ -925,9 +928,16 @@ public class NpcSync implements EveryFrameScript {
         if (want == null ? now != null : !want.equals(now)) d.fleet.getAI().setActionTextOverride(want);
     }
 
+    /** A sent faction ({@link ColonySync#sharedFaction}) as this game has it, or null if there's none here. */
+    private static String localFaction(String sent) {
+        if (sent == null || sent.isEmpty()) return null;
+        String id = ColonySync.localFaction(sent);
+        return id == null || Global.getSector().getFaction(id) == null ? null : id;
+    }
+
     private CampaignFleetAPI spawnMirror(NpcInfo info, NpcState st, LocationAPI here) {
-        String faction = info.faction;
-        if (Global.getSector().getFaction(faction) == null) faction = Factions.INDEPENDENT;
+        String faction = localFaction(info.faction);
+        if (faction == null) faction = Factions.INDEPENDENT;
         CampaignFleetAPI f = Global.getFactory().createEmptyFleet(faction, info.name, true);
         if (!fill(f, info)) return null;
         f.setName(info.name);

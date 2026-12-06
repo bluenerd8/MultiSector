@@ -58,7 +58,7 @@ final class Updater {
      * it. The caller starts it and closes the launcher.
      */
     static File prepare(GameInstall game, String version, Progress progress) throws IOException {
-        if (!version.matches("[0-9A-Za-z.\\-]{1,32}")) throw new IOException("That isn't a version: " + version);
+        if (!version.matches("[0-9A-Za-z._\\-]{1,32}")) throw new IOException("That isn't a version: " + version);
         String url = "https://github.com/" + REPO + "/releases/download/v" + version + "/MultiSector-" + version + ".zip";
         progress.update("Downloading MultiSector " + version + "...");
         byte[] zip = get(url, MAX_ZIP, progress);

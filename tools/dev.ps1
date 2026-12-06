@@ -1,7 +1,8 @@
 # MultiSector task runner. Call it through dev.cmd in the repo root:
 #
-#   dev build      compile src/ into mod/jars/MultiSector.jar (raises the version)
+#   dev build      compile src/ into mod/jars/MultiSector.jar (raises the hot update: 0.2.7 -> 0.2.7_1)
 #   dev install    build, then copy mod/ into <game>\mods\MultiSector
+#   dev newversion compile as the next version (0.2.7_3 -> 0.2.8): for a real release, not a hot update
 #   dev run        install, then start Starsector
 #   dev log        show MultiSector lines from the game log
 #   dev package    zip the current version into dist/ to send to friends (no version raise)
@@ -39,22 +40,31 @@ function Assert-Game {
     }
 }
 
-# The build version lives in mod/mod_info.json ("version": "0.0.N"). Every
-# build/install/run raises N, so host and friends can tell builds apart and
-# the mod refuses to connect mismatched builds.
+# The build version lives in mod/mod_info.json ("version": "0.2.7" or "0.2.7_N").
+# Every build/install/run raises the hot update number N (0.2.7 -> 0.2.7_1 ->
+# 0.2.7_2), so host and friends can tell builds apart and the mod refuses to
+# connect mismatched builds. "dev newversion" moves on to 0.2.8 instead.
 function Get-ModVersion {
     $text = Get-Content (Join-Path $modDir "mod_info.json") -Raw
     if ($text -match '"version"\s*:\s*"([^"]+)"') { return $Matches[1] }
     throw "No version in mod_info.json"
 }
 
-function Step-ModVersion {
+function Step-ModVersion([switch]$Next) {
     $file = Join-Path $modDir "mod_info.json"
     $text = [IO.File]::ReadAllText($file)
     $old = Get-ModVersion
-    $parts = $old.Split('.')
-    $parts[$parts.Length - 1] = [string]([int]$parts[$parts.Length - 1] + 1)
-    $new = $parts -join '.'
+    $base, $hot = $old.Split('_', 2)
+    if ($Next) {
+        # The next real version: 0.2.7_3 -> 0.2.8
+        $parts = $base.Split('.')
+        $parts[$parts.Length - 1] = [string]([int]$parts[$parts.Length - 1] + 1)
+        $new = $parts -join '.'
+    } else {
+        # A hot update: 0.2.7 -> 0.2.7_1, 0.2.7_1 -> 0.2.7_2
+        $n = if ($hot) { [int]$hot + 1 } else { 1 }
+        $new = "${base}_$n"
+    }
     $text = [regex]::Replace($text, '("version"\s*:\s*")[^"]+(")', "`${1}$new`${2}", 1)
     [IO.File]::WriteAllText($file, $text)
     return $new
@@ -79,9 +89,9 @@ public final class BuildInfo {
 "@ | Set-Content -Encoding ascii (Join-Path $dir "BuildInfo.java")
 }
 
-function Invoke-Build([switch]$Bump) {
+function Invoke-Build([switch]$Bump, [switch]$Next) {
     Assert-Game
-    $version = if ($Bump) { Step-ModVersion } else { Get-ModVersion }
+    $version = if ($Next) { Step-ModVersion -Next } elseif ($Bump) { Step-ModVersion } else { Get-ModVersion }
     Write-BuildInfo $version
     Write-Host "MultiSector $version"
     # Same jars the game puts on its own classpath.
@@ -235,6 +245,7 @@ function Invoke-Clean {
 
 switch ($Task.ToLower()) {
     "build"   { Invoke-Build -Bump }
+    "newversion" { Invoke-Build -Next }
     "install" { Invoke-Install }
     "run"     { Invoke-Run }
     "log"     { Show-Log }
@@ -248,7 +259,8 @@ switch ($Task.ToLower()) {
         Write-Host @"
 Usage: dev <task>
 
-  build      compile src/ into mod/jars/MultiSector.jar
+  build      compile src/ into mod/jars/MultiSector.jar (hot update: 0.2.7 -> 0.2.7_1)
+  newversion compile as the next version (0.2.7_3 -> 0.2.8)
   install    build, then copy the mod into $GameDir\mods\MultiSector
   run        install, then start Starsector
   log        show MultiSector lines from the game log

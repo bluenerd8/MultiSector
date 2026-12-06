@@ -214,7 +214,7 @@ public final class MissionTargets {
                     .put("st", status(f))
                     .put("b", f.getBattle() != null && me.getBattle() == f.getBattle() ? 1 : 0);
             JSONObject d = FleetLocks.exactCopy(f);
-            d.put("fac", f.getFaction() == null ? Factions.INDEPENDENT : f.getFaction().getId());
+            d.put("fac", f.getFaction() == null ? Factions.INDEPENDENT : ColonySync.sharedFaction(f.getFaction().getId()));
             int h = d.toString().hashCode();
             Integer old = sentHash.get(f.getId());
             if (details || old == null || old != h) {
@@ -331,8 +331,8 @@ public final class MissionTargets {
         try {
             CampaignFleetAPI f = sh.fleet;
             if (f == null) {
-                String fac = sh.details.optString("fac", Factions.INDEPENDENT);
-                if (Global.getSector().getFaction(fac) == null) fac = Factions.INDEPENDENT;
+                String fac = ColonySync.localFaction(sh.details.optString("fac", Factions.INDEPENDENT));
+                if (fac == null || Global.getSector().getFaction(fac) == null) fac = Factions.INDEPENDENT;
                 f = Global.getFactory().createEmptyFleet(fac, sh.details.optString("name", "Fleet"), true);
             }
             if (FleetLocks.fillExact(f, sh.details.getJSONArray("ships"), null) == null) {
