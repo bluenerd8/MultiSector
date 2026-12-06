@@ -763,7 +763,10 @@ public class NpcSync implements EveryFrameScript {
             Hidden h = hidden.get(f);
             // A target of one of our missions (bar, contact, story) is spawned by our game alone: hiding it
             // because the owner's world doesn't have it would leave the mission with nothing to find.
-            if (f.getMemoryWithoutUpdate().getBoolean(MemFlags.ENTITY_MISSION_IMPORTANT)) {
+            // Not a story quest's fleet: the game running this place has the story's own (its driver, or the
+            // copy of the quest there), and that one is faced by whoever comes. Ours would be a second one.
+            if (f.getMemoryWithoutUpdate().getBoolean(MemFlags.ENTITY_MISSION_IMPORTANT)
+                    && StoryQuests.storyQuestOf(f) == null) {
                 if (h != null) {
                     unhide(f, h);
                     hidden.remove(f);

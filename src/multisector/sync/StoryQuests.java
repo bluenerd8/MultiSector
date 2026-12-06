@@ -4,6 +4,8 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
 import com.fs.starfarer.api.campaign.StarSystemAPI;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
+import com.fs.starfarer.api.campaign.rules.MemoryAPI;
+import com.fs.starfarer.api.util.Misc;
 import com.fs.starfarer.api.impl.campaign.ids.Tags;
 import com.fs.starfarer.api.impl.campaign.missions.hub.BaseHubMission;
 import multisector.net.Session;
@@ -338,6 +340,95 @@ final class StoryQuests {
             if (q != null && id.equals(q.optString("id"))) return q;
         }
         return null;
+    }
+
+    // ---------------------------------------------------------------- a story quest's fleets: anyone can face them
+
+    /**
+     * The story quest this fleet is a part of on our game (it's important for that quest), or null. Such a fleet
+     * is never one player's mission target: whoever faces it carries the story on.
+     */
+    static BaseHubMission storyQuestOf(com.fs.starfarer.api.campaign.CampaignFleetAPI f) {
+        if (f == null || !MultiSectorConfig.isShareStoryProgress()) return null;
+        MemoryAPI mem = f.getMemoryWithoutUpdate();
+        if (!mem.getBoolean(com.fs.starfarer.api.impl.campaign.ids.MemFlags.ENTITY_MISSION_IMPORTANT)) return null;
+        try {
+            for (BaseHubMission m : storyMissions()) {
+                String reason = m.getReason();
+                if (reason != null && Misc.isImportantForReason(mem, reason)) return m;
+            }
+        } catch (RuntimeException e) {
+            // not one we can read
+        }
+        return null;
+    }
+
+    /**
+     * What makes this fleet a part of its story quest, to go with its exact copy to a player who faces it: the
+     * quest, its defeat triggers (the rules fired when it's beaten, on the winner's game), and its memory (the
+     * quest's refs by quest id, flags and values as they are). Null if it isn't a story quest's fleet.
+     */
+    static JSONObject storyPart(com.fs.starfarer.api.campaign.CampaignFleetAPI f) {
+        BaseHubMission q = storyQuestOf(f);
+        if (q == null) return null;
+        try {
+            JSONObject p = new JSONObject().put("quest", idOf(q));
+            List<String> triggers = Misc.getDefeatTriggers(f, false);
+            if (triggers != null) p.put("triggers", new JSONArray(triggers));
+            JSONObject refs = new JSONObject(), values = new JSONObject();
+            MemoryAPI mem = f.getMemoryWithoutUpdate();
+            for (String k : mem.getKeys()) {
+                if (k.startsWith("$multisector") || k.equals(Misc.DEFEAT_TRIGGERS)) continue;
+                Object v = mem.get(k);
+                if (v instanceof BaseHubMission) refs.put(k, idOf((BaseHubMission) v));
+                else if (v instanceof Boolean || v instanceof String || v instanceof Number) values.put(k, v);
+            }
+            p.put("refs", refs).put("values", values);
+            return p;
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't describe " + f.getName() + "'s part in its story quest", e);
+            return null;
+        }
+    }
+
+    /**
+     * Our copy of another game's story fleet, about to be faced here: give it that fleet's part in the quest, with
+     * the refs pointing at our own copy of the quest. Beating it here then fires the quest's rules here, and the
+     * story's flags reach everyone ({@link StoryFlags}).
+     */
+    static void applyStoryPart(com.fs.starfarer.api.campaign.CampaignFleetAPI f, JSONObject p) {
+        if (p == null) return;
+        try {
+            String quest = p.optString("quest");
+            BaseHubMission ours = null;
+            for (BaseHubMission m : storyMissions()) if (quest.equals(idOf(m))) ours = m;
+            MemoryAPI mem = f.getMemoryWithoutUpdate();
+            JSONObject values = p.optJSONObject("values");
+            for (Iterator<?> it = values == null ? null : values.keys(); it != null && it.hasNext(); ) {
+                String k = (String) it.next();
+                if (k.equals(com.fs.starfarer.api.impl.campaign.ids.MemFlags.ENTITY_MISSION_IMPORTANT)) continue;
+                mem.set(k, values.get(k));
+            }
+            JSONObject refs = p.optJSONObject("refs");
+            int refsSet = 0;
+            for (Iterator<?> it = refs == null ? null : refs.keys(); it != null && it.hasNext(); ) {
+                String k = (String) it.next();
+                for (BaseHubMission m : storyMissions()) {
+                    if (refs.optString(k).equals(idOf(m))) {
+                        mem.set(k, m);
+                        refsSet++;
+                    }
+                }
+            }
+            JSONArray triggers = p.optJSONArray("triggers");
+            for (int i = 0; triggers != null && i < triggers.length(); i++) Misc.addDefeatTrigger(f, triggers.getString(i));
+            if (ours != null) Misc.makeImportant(mem, ours.getReason());
+            log.info("[MultiSector] " + f.getName() + " is part of the story quest " + quest + ": "
+                    + (triggers == null ? 0 : triggers.length()) + " defeat trigger(s), " + refsSet + " quest ref(s)"
+                    + (ours == null ? " (we don't have that quest: beating it here moves nothing on)" : ""));
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't give " + f.getName() + " its part in its story quest", e);
+        }
     }
 
     // ---------------------------------------------------------------- taking part, and its experience

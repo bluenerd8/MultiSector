@@ -1704,6 +1704,18 @@ This sorts the mods' managers into world routes and player-local spawns before t
 - **"The host ended the session" only on a real end.** A friend's game took any host order with `"end"` or `"gone"` anywhere in it as the end (a save named so would have done it). Now only an order of that kind counts (`Session.orderKind`). The host ends with a goodbye (`BYE`) as a rule.
 - **A closing game says so** (`ShutdownNote`, installed at application load): "[MultiSector] the game is closing (state, session)". A log that ends without it ended in a native crash or a kill: look for `hs_err_pid*.log` in the Starsector folder. Any exception that ends a thread uncaught is logged with the thread's name before the game's own handler runs. If the game doesn't allow it, the log says "can't watch for the game closing" and nothing else changes.
 
+## 80. Anyone can face a story quest's fleet (`StoryQuests.storyPart`), 0.2.6
+
+**Reported (6 Dec, The Usurpers in Askonia, lmso driving):** green clicked the Diktat patrol and was told it was lmso's mission target, only lmso could deal with it. Afterwards lmso's game showed a second patrol, "green's mission target, in battle with them", that never went away.
+
+- **Why:** a friend's world is a copy of the host's save, so it has the host's story quests too. Arriving in Askonia, green's game spawned its own copy of the quest's patrol. `MissionTargets` counts any fleet made important after load as that player's own mission, so it published green's copy to everyone as green's target. The driver's real patrol was likewise refused to everyone else as the driver's mission target.
+- **Now:** a fleet important for a story quest (`Tags.INTEL_STORY`, by the quest's reason) is nobody's own mission target. On a game following someone else's world there, it's hidden like any other local fleet, so there's one patrol: the one on the game running the place (normally the driver's, section 75).
+- **Carrying the story:** whoever engages it gets the usual lock and fights its exact copy, which now carries its part in the quest (`"story"` in the copy): the defeat triggers, its memory values, and its quest refs by quest id, pointed at the fighter's own copy of the quest. Winning fires the quest's rules on the fighter's game, and the story flags reach everyone (`StoryFlags`), the driver's game included. The driver's fleet is then removed as for any lock (`despawn(OTHER)`).
+- The log says "<fleet> is part of the story quest <id>: N defeat trigger(s), N quest ref(s)".
+- **Limit:** a quest that moves on from the fleet's despawn itself, rather than from its defeat rules and flags, still only moves on where it was beaten. A player without the quest (joined before it began, on an old copy) moves nothing on by beating it.
+
+**Not tested in a game yet.**
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

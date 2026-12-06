@@ -109,6 +109,10 @@ public final class MissionTargets {
         MemoryAPI m = f.getMemoryWithoutUpdate();
         if (!m.getBoolean(MemFlags.ENTITY_MISSION_IMPORTANT)) return false;
         if (Misc.isImportantForReason(m, "pbe")) return false;
+        // A story quest's fleet: anyone may face it and carry the story on (its exact copy takes the quest's part
+        // along, FleetLocks), so it's nobody's own target. Before, each game's copy of the quest made its own, which
+        // then showed on the others as that player's target, stuck "in battle with them".
+        if (StoryQuests.storyQuestOf(f) != null) return false;
         if (m.getBoolean(NpcSync.MIRROR_FLAG) || m.getBoolean(NpcSync.DRIVEN_FLAG) || m.getBoolean(NpcSync.HIDDEN_FLAG)
                 || m.getBoolean(PuppetManager.PUPPET_FLAG) || m.contains(MISSION_OF)) return false;
         if (Session.get().getState() == Session.State.CONNECTED && fromSave != null && fromSave.contains(f.getId())) {

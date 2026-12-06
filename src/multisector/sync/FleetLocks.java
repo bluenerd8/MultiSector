@@ -395,6 +395,8 @@ public final class FleetLocks {
                 ships.put(s);
             }
             root.put("ships", ships);
+            JSONObject story = StoryQuests.storyPart(f); // a story quest's fleet: whoever faces it carries the story
+            if (story != null) root.put("story", story);
         } catch (Exception ex) {
             log.warn("[MultiSector] couldn't describe " + f.getName() + " exactly", ex);
         }
@@ -568,7 +570,9 @@ public final class FleetLocks {
     private static Active rebuild(int owner, int handle, CampaignFleetAPI fleet, String json) {
         Active a = new Active(owner, handle, fleet);
         try {
-            if (fillExact(fleet, new JSONObject(json).getJSONArray("ships"), a.toOwner) == null) return null;
+            JSONObject copy = new JSONObject(json);
+            if (fillExact(fleet, copy.getJSONArray("ships"), a.toOwner) == null) return null;
+            StoryQuests.applyStoryPart(fleet, copy.optJSONObject("story"));
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't rebuild the owner's fleet", e);
             return null;
