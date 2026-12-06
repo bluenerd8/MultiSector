@@ -677,7 +677,15 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         String kept = mem.getString(STORAGE);
         if (kept != null && storage != null) {
             try {
-                fillStorage(storage.getCargo(), new JSONObject(kept));
+                JSONObject o = new JSONObject(kept);
+                fillStorage(storage.getCargo(), o);
+                JSONObject stock = o.optJSONObject("stockpile");
+                SubmarketAPI local = m.getSubmarket(Submarkets.LOCAL_RESOURCES);
+                if (stock != null && local != null) {
+                    fillStorage(local.getCargo(), stock);
+                    log.info("[MultiSector] put back " + m.getName() + "'s stockpile: "
+                            + stock.optJSONArray("cargo").length() + " kinds");
+                }
             } catch (Exception e) {
                 log.warn("[MultiSector] couldn't put back the storage of " + m.getName(), e);
             }
@@ -751,7 +759,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             SubmarketAPI storage = m.getSubmarket(Submarkets.SUBMARKET_STORAGE);
             if (storage != null) {
                 try {
-                    if (!mem.contains(STORAGE)) mem.set(STORAGE, storageOf(storage.getCargo()).toString());
+                    if (!mem.contains(STORAGE)) mem.set(STORAGE, withStockpile(storageOf(storage.getCargo()), m).toString());
                 } catch (Exception e) {
                     log.warn("[MultiSector] couldn't keep the storage of " + m.getName(), e);
                 }
@@ -944,7 +952,11 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
                 boolean due = at == null || now - at >= RESEND_NANOS;
                 if (!changed && !storeChanged && !due) continue;
                 // The storage only when it changed, or with the once-a-minute resend: it can be big.
-                if (store != null && (storeChanged || due)) j.put("storage", new JSONObject(store));
+                if (store != null && (storeChanged || due)) {
+                    // The stockpile (local resources) goes along: it grows a little every day, so it never
+                    // makes a send itself.
+                    j.put("storage", withStockpile(new JSONObject(store), m));
+                }
                 sent.put(key, text);
                 if (store != null) sentStorage.put(key, store);
                 sentAt.put(key, now);
@@ -1026,6 +1038,18 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         }
         o.put("ships", ships);
         return o;
+    }
+
+    /**
+     * The colony's stockpile (local resources: what it produced and kept, with stockpiling on) added to its storage's
+     * record as "stockpile". Before 0.2.7_1 only storage went, so the owner's stockpile came back empty.
+     */
+    private static JSONObject withStockpile(JSONObject storage, MarketAPI m) throws Exception {
+        SubmarketAPI local = m.getSubmarket(Submarkets.LOCAL_RESOURCES);
+        if (local != null && local.getCargo() != null) {
+            storage.put("stockpile", new JSONObject().put("cargo", MarketSync.stacks(local.getCargo())));
+        }
+        return storage;
     }
 
     private static void fillStorage(CargoAPI c, JSONObject o) throws Exception {
@@ -1277,7 +1301,23 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             }
         }
         JSONObject storage = j.optJSONObject("storage");
-        if (storage != null) m.getMemoryWithoutUpdate().set(STORAGE, storage.toString());
+        if (storage != null) {
+            String wasText = m.getMemoryWithoutUpdate().getString(STORAGE);
+            JSONObject was = wasText == null ? new JSONObject() : new JSONObject(wasText);
+            JSONObject stock = storage.optJSONObject("stockpile");
+            // Logged so a test can tell whether a friend's colony storage reached the host (it's kept in the save).
+            // Only when the storage itself changed: the stockpile grows every day.
+            if (!String.valueOf(storage.opt("cargo")).equals(String.valueOf(was.opt("cargo")))
+                    || !String.valueOf(storage.opt("ships")).equals(String.valueOf(was.opt("ships")))
+                    || (stock != null) != was.has("stockpile")) {
+                JSONArray cargo = storage.optJSONArray("cargo"), ships = storage.optJSONArray("ships");
+                JSONArray stockCargo = stock == null ? null : stock.optJSONArray("cargo");
+                log.info("[MultiSector] kept the owner's storage at " + m.getName() + ": "
+                        + (cargo == null ? 0 : cargo.length()) + " stacks, " + (ships == null ? 0 : ships.length())
+                        + " ships; stockpile " + (stockCargo == null ? "not sent" : stockCargo.length() + " kinds"));
+            }
+            m.getMemoryWithoutUpdate().set(STORAGE, storage.toString());
+        }
         // The rest (admin, growth, hazard pay, queue, construction, disruption, unrest): held here, and theirs to take back.
         JSONObject st = new JSONObject(j.toString());
         st.remove("storage");

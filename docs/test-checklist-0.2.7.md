@@ -15,6 +15,10 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - [ ] **Colony patrols in the owner's colour** (0.2.7): in a friend's colony system, the host sees the friend's patrols in the friend's colour, never as "Your ..." fleets. The friend sees their own colony's patrols as their own, not in a pink or other colour faction.
 - [ ] **Story fleets, anyone can face them** (0.2.6): with one player driving a story quest (its system, e.g. The Usurpers in Askonia), **another** player engages the quest's fleet. They get the normal fight, not "this is X's mission target". After they win, the quest moves on for everyone, the driver included. There's only one copy of the fleet: no "<player>'s mission target ... in battle with them" left behind. Their log: "is part of the story quest".
 
+## Reported, not found yet
+- [ ] **Colony stockpile kept** (0.2.7_1; it came back empty before). A player with a colony that stockpiles resources plays a while, then leaves. The host saves. The player rejoins on a fresh copy: the colony's local resources still hold what it had stockpiled, and so does its storage. Their log: "put back <colony>'s stockpile: N kinds". The host's log: "kept the owner's storage at <colony>: ...; stockpile N kinds".
+- [ ] **Colony crises for a friend:** the host's log now shows "<player>'s colony crises: crisis meter N/600" when a friend's meter reaches it (0.2.7_1). Nothing about Fable's meter has shown up on the host so far.
+
 ## 1. Basics (everyone, the whole session)
 - [good probably] Nobody gets "the host ended the session" while the host is still playing.
 - [ ] Anyone whose game crashes: does their log end with "the game is closing"? If not, also send any `hs_err_pid*.log` file from the Starsector folder.

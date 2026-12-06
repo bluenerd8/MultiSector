@@ -206,11 +206,13 @@ public final class Crises {
         Session s = Session.get();
         if (p < 0 || p == s.getMyId()) return;
         String st = j.optString("status", "");
-        if (!st.isEmpty()) status.put(p, st);
+        String who = s.playerName(p);
+        // Logged on change, so a test can tell whether a friend's crisis meter reached us.
+        if (!st.isEmpty() && !st.equals(status.put(p, st))) log.info("[MultiSector] " + who + "'s colony crises: " + st);
         if (j.optBoolean("quiet")) return;
         String text = j.optString("text", "");
         if (text.isEmpty()) return;
-        String who = s.playerName(p);
+        log.info("[MultiSector] " + who + "'s colony crisis: " + text);
         Social.news(p, who == null || who.isEmpty() ? "Player " + p : who, text);
     }
 
