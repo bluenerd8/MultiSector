@@ -213,6 +213,7 @@ public class NpcSync implements EveryFrameScript {
                 return;
             }
             int me = s.getMyId();
+            RouteIds.frame(System.nanoTime()); // route fleets by their route's id, before anything is published
             // The host also answers for Nexerelin's war fleets near friends, wherever the host is.
             FleetLocks.handleMessages(s, WarFleets.withWar(byHandle), s.playerName(me));
             PlayerAggro.report(s); // our standing, so other players' fleets know whether to chase us

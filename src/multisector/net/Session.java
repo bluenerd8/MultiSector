@@ -331,6 +331,15 @@ public final class Session {
         worldEpoch = epoch;
     }
 
+    /** A host order's kind ({"k":...}), or "" if it can't be read. */
+    private static String orderKind(String json) {
+        try {
+            return new org.json.JSONObject(json).optString("k", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static ByteBuffer hostOrderMessage(String json) {
         ByteBuffer bb = Protocol.begin(Protocol.HOST_ORDER, Protocol.longStringSize(json));
         Protocol.putLongString(bb, json);
@@ -1641,7 +1650,10 @@ public final class Session {
                 } else if (type == Protocol.HOST_ORDER) {
                     String order = Protocol.getLongString(msg);
                     hostOrders.add(order);
-                    if (order.contains("\"end\"") || order.contains("\"gone\"")) hostEnded = true;
+                    // Only an order of that kind, not any order with "end" or "gone" in it (a save named so).
+                    // The host ends with a goodbye (BYE) as a rule; these kinds are kept for older hosts.
+                    String kind = orderKind(order);
+                    if ("end".equals(kind) || "gone".equals(kind)) hostEnded = true;
                 } else if (type == Protocol.NPC_RESET) {
                     int pub = msg.getInt();
                     String loc = Protocol.getString(msg);

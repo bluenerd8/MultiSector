@@ -49,6 +49,11 @@ public class MultiSectorModPlugin extends BaseModPlugin {
         Global.getLogger(MultiSectorModPlugin.class).info("[MultiSector] version " + BuildInfo.VERSION
                 + " (built " + BuildInfo.BUILT_AT + ")");
         SandboxProbe.runAll();
+        try {
+            ShutdownNote.install(); // a closing game says so: a log without it ended in a crash
+        } catch (Throwable t) {
+            Global.getLogger(MultiSectorModPlugin.class).warn("[MultiSector] can't watch for the game closing: " + t);
+        }
         MultiSectorConfig.load();
         multisector.sync.ViewSystems.load(); // a mod's ship system that crashed the battle view last time
         multisector.ui.PlayersIntel.loadIcons();

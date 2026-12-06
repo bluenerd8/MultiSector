@@ -1684,6 +1684,26 @@ Each player's crisis meter (`HostileActivityEventIntel`, 600 points, a minor eve
 
 **Not tested in a game yet.** To check: two players at a Remnant station, the driver kills fleets, the follower's log shows "fleets lost at ... on another game", the driver leaves, and the follower's log shows the trim, with no armada. And: a friend with colonies sees "Colony crises: ..." for the host in F6, and a crisis stage message.
 
+## 79. Route census and route ids (`RouteCensus`, `RouteIds`), after 0.2.3 (not released yet)
+
+The first two steps of section 77.
+
+**Census (logging only).** In a session, a minute after load and then every 5 minutes, each game logs lines starting "[MultiSector] census:":
+- every route by the class that spawns it: total, made real, new since last count, in our place;
+- the routes in our place one by one: spawner, source, faction, seed, plan or real (with the fleet's name and id);
+- the fleets in our place that no route accounts for, by fleet type and faction (stations marked);
+- the guarded-place (`SourceBasedFleetManager`) and disposable (`DisposableFleetManager`) managers running, by class.
+
+This sorts the mods' managers into world routes and player-local spawns before the host's ledger is built.
+
+**Route ids.** Each fleet made from a route gets the id `msr_` + a hash of its route's source and seed. The game picks a random id otherwise. So the same route makes the same fleet id on every game, and again after a respawn. A follower then steers its own copy (`NpcSync.adopt`, same id in the same place) instead of hiding it behind a stand-in. Stamped by `NpcSync` each frame before anything is published. Skipped: fleets in a battle, held for another player, or important to a mission, and a second fleet for the same route in the same place (logged). Routes made after a save was copied are still rolled separately on each game, so their seeds differ until the host's ledger (next step).
+
+**Not tested in a game yet.** To check: the census lines in each player's log after 5 minutes; "goes by its route's id" lines; with two players in a system, fewer stand-ins for patrols that came with the save.
+
+**Also in 0.2.4:**
+- **"The host ended the session" only on a real end.** A friend's game took any host order with `"end"` or `"gone"` anywhere in it as the end (a save named so would have done it). Now only an order of that kind counts (`Session.orderKind`). The host ends with a goodbye (`BYE`) as a rule.
+- **A closing game says so** (`ShutdownNote`, installed at application load): "[MultiSector] the game is closing (state, session)". A log that ends without it ended in a native crash or a kill: look for `hs_err_pid*.log` in the Starsector folder. Any exception that ends a thread uncaught is logged with the thread's name before the game's own handler runs. If the game doesn't allow it, the log says "can't watch for the game closing" and nothing else changes.
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
@@ -1695,7 +1715,7 @@ Kept here so they aren't lost between test rounds:
      **Integrity:** each record carries a format version, the player, the world seed, a sequence number and a checksum. The host answers with the sequence and checksum, and the friend's game sends again until it does. An older sequence never replaces a newer one. A record is applied only to its own world seed. On load it's checked and parsed whole before anything is applied (all or nothing, and the player is told why if not). The host also writes a readable backup to `saves/common`, never loaded, for recovery by hand.
   4. **Passing a contract:** the owner's game sends the mission's record to another player, whose game rebuilds it, and the owner's ends.
 
-- **One set of fleets for everyone (section 77, agreed 6 Dec):** route logging, then ids from the route seed, the host's route ledger and per-route state ledger (0.2.4a), the bucket for player-local spawns (0.2.4b), then borrow and hand back for a busy driver, and the crisis owner's game running the attacked system (0.2.5).
+- **One set of fleets for everyone (section 77, agreed 6 Dec):** route logging and ids from the route seed built (section 79, not released). Next: the host's route ledger and per-route state ledger (0.2.4a), the bucket for player-local spawns (0.2.4b), then borrow and hand back for a busy driver, and the crisis owner's game running the attacked system (0.2.5).
 - **Colony crises:** meter carryover, the host's meter out of fresh copies, and stage broadcasts with the F6 line are built (section 78, 0.2.3). Still to do: the Hegemony AI inspection announced; permanent crisis deals carried over; a per-player crisis intel under the Players tag; bribing or fighting another player's inspection on their behalf (section 77).
 - **NPC factions' own activity:** Nexerelin's part is the host's from 0.1.18 (phase 1, section 35). Pirate and Pather bases and their bounties are the host's from section 62. Still each game's own: the vanilla game's raids and expeditions, inspections, and commodity events (next, in that order).
 - **Nexerelin phase 2: built, not yet tested** (section 39). All three parts are in: war fleets near every player and fightable by anyone, NPC markets' state from the host, and a friend's raids, bombardments and agents going up to it.

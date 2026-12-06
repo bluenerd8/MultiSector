@@ -62,6 +62,7 @@ public final class SourceFleets {
     }
 
     public static void forget() {
+        RouteCensus.forget();
         heard.clear();
         nextScan = 0;
     }

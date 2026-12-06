@@ -140,6 +140,7 @@ public final class WorldState implements EveryFrameScript {
             BaseSync.frame(s, now);
             SourceFleets.frame(s, now); // guarded places' losses, the same on every game
             Crises.frame(s, now); // our colony crises, told to everyone
+            RouteCensus.frame(s, now); // logging only: who makes the world's fleets (design section 77)
             StoryFlags.frame(s, now);
             WorldStory.frame(s, now);
             StoryQuests.frame(s, now);
