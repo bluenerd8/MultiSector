@@ -12,6 +12,8 @@ import com.fs.starfarer.api.ui.TooltipMakerAPI;
 import com.fs.starfarer.api.util.Misc;
 import multisector.net.FleetState;
 import multisector.net.Session;
+import multisector.sync.ColonySync;
+import multisector.sync.Crises;
 import multisector.sync.PuppetManager;
 import multisector.sync.Social;
 
@@ -38,6 +40,7 @@ public final class PlayersIntel implements EveryFrameScript {
     static final String TAG = "Players";
     private static final Map<Integer, PlayerEntry> players = new HashMap<Integer, PlayerEntry>();
     private static final Map<Social.Ping, PingEntry> pings = new IdentityHashMap<Social.Ping, PingEntry>();
+    private static final Map<Integer, CrisisEntry> crises = new HashMap<Integer, CrisisEntry>();
     private float timer;
 
     /** Icons are loaded once at startup, so the map can show them. */
@@ -111,9 +114,16 @@ public final class PlayersIntel implements EveryFrameScript {
                 Global.getSector().getIntelManager().addIntel(e, true);
             }
             e.name = p.name;
+            if (!Crises.statusOf(p.id).isEmpty()) crisisEntry(p.id, p.name);
         }
         for (Iterator<Map.Entry<Integer, PlayerEntry>> it = players.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<Integer, PlayerEntry> e = it.next();
+            if (here.contains(e.getKey())) continue;
+            Global.getSector().getIntelManager().removeIntel(e.getValue());
+            it.remove();
+        }
+        for (Iterator<Map.Entry<Integer, CrisisEntry>> it = crises.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<Integer, CrisisEntry> e = it.next();
             if (here.contains(e.getKey())) continue;
             Global.getSector().getIntelManager().removeIntel(e.getValue());
             it.remove();
@@ -142,17 +152,121 @@ public final class PlayersIntel implements EveryFrameScript {
         try {
             for (PlayerEntry e : new ArrayList<PlayerEntry>(players.values())) Global.getSector().getIntelManager().removeIntel(e);
             for (PingEntry e : new ArrayList<PingEntry>(pings.values())) Global.getSector().getIntelManager().removeIntel(e);
+            for (CrisisEntry e : new ArrayList<CrisisEntry>(crises.values())) Global.getSector().getIntelManager().removeIntel(e);
         } catch (RuntimeException ignored) {
             // the sector is going away
         }
         players.clear();
         pings.clear();
+        crises.clear();
     }
 
     /** A save is loading: the entries belonged to the old sector. */
     public static void forget() {
         players.clear();
         pings.clear();
+        crises.clear();
+    }
+
+    private static CrisisEntry crisisEntry(int player, String name) {
+        CrisisEntry e = crises.get(player);
+        if (e == null) {
+            e = new CrisisEntry(player, name);
+            crises.put(player, e);
+            Global.getSector().getIntelManager().addIntel(e, true);
+        }
+        e.name = name;
+        return e;
+    }
+
+    /**
+     * A player's crisis news: their entry in the intel screen, and the game's notification on the right, which
+     * opens it. False if it couldn't be shown (no session, or the sector isn't up).
+     */
+    public static boolean crisisNews(int player, String name, String text) {
+        try {
+            if (!Session.get().isActive() || Global.getSector() == null) return false;
+            CrisisEntry e = crisisEntry(player, name);
+            e.latest = text;
+            e.sendUpdateIfPlayerHasIntel(text, false);
+            return true;
+        } catch (RuntimeException ex) {
+            Global.getLogger(PlayersIntel.class).warn("[MultiSector] couldn't show " + name + "'s colony crisis in the intel screen", ex);
+            return false;
+        }
+    }
+
+    /** Their faction's name on our game, or "" if the host hasn't given them one yet. */
+    static String factionName(String player) {
+        FactionAPI f = ColonySync.factionOfPlayer(player);
+        return f == null ? "" : f.getDisplayName();
+    }
+
+    /** Another player's colony crises, from their game: under Players and Colonies. */
+    private static final class CrisisEntry extends Entry {
+        static final String ICON = "graphics/icons/markets/hostile_activity.png";
+        final int player;
+        String name;
+        String latest = "";
+
+        CrisisEntry(int player, String name) {
+            this.player = player;
+            this.name = name;
+        }
+
+        @Override
+        protected String getName() {
+            return name + "'s colony crises";
+        }
+
+        @Override
+        public String getIcon() {
+            return ICON;
+        }
+
+        @Override
+        public Set<String> getIntelTags(SectorMapAPI map) {
+            Set<String> tags = super.getIntelTags(map);
+            tags.add(com.fs.starfarer.api.impl.campaign.ids.Tags.INTEL_COLONIES);
+            return tags;
+        }
+
+        @Override
+        public FactionAPI getFactionForUIColors() {
+            FactionAPI f = ColonySync.factionOfPlayer(name);
+            return f != null ? f : super.getFactionForUIColors();
+        }
+
+        @Override
+        public void createIntelInfo(TooltipMakerAPI info, IntelInfoPlugin.ListInfoMode mode) {
+            info.addPara(getName(), Social.colorOf(player), 0f);
+            String line = listInfoParam instanceof String ? (String) listInfoParam : Crises.statusOf(player);
+            if (!line.isEmpty()) info.addPara(BULLET + line, Misc.getGrayColor(), 3f);
+        }
+
+        @Override
+        public void createSmallDescription(TooltipMakerAPI info, float width, float height) {
+            String fac = factionName(name);
+            info.addPara("%s's colonies" + (fac.isEmpty() ? "" : " (" + fac + ")")
+                    + ": their colony crisis meter runs on their own game, and is told to everyone.", 0f,
+                    Social.colorOf(player), name);
+            String st = Crises.statusOf(player);
+            if (!st.isEmpty()) info.addPara("Now: " + st + ".", 10f);
+            if (!latest.isEmpty()) info.addPara("Latest news: " + latest + ".", 10f);
+            info.addPara("It fills from their colonies; a minor event at 300 points, a crisis at 600. "
+                    + "A crisis fleet goes for their colonies, not yours, but you can help fight it.",
+                    Misc.getGrayColor(), 10f);
+        }
+
+        @Override
+        public SectorEntityToken getMapLocation(SectorMapAPI map) {
+            return null;
+        }
+
+        @Override
+        public String getSortString() {
+            return "A " + name + " crises";
+        }
     }
 
     private abstract static class Entry extends BaseIntelPlugin {
@@ -215,6 +329,13 @@ public final class PlayersIntel implements EveryFrameScript {
         public void createSmallDescription(TooltipMakerAPI info, float width, float height) {
             info.addPara("%s, another player in this world.", 0f, Social.colorOf(player), name);
             info.addPara("Where: " + where() + ".", 10f);
+            String fac = factionName(name);
+            if (!fac.isEmpty()) {
+                info.addPara("Their faction: %s (their colonies, stations and patrols; see Factions in the intel screen).",
+                        10f, Social.colorOf(player), fac);
+            }
+            String crisis = Crises.statusOf(player);
+            if (!crisis.isEmpty()) info.addPara("Colony crises: " + crisis + ".", 10f);
             info.addPara("Their mark on the map: a " + PlayersHud.shapeName(player) + " in their colour. "
                     + "F6 lists every player, with a course to them or an escort.", Misc.getGrayColor(), 10f);
         }

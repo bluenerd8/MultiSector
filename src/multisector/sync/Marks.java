@@ -55,6 +55,12 @@ public final class Marks {
         return COLOR_NAMES[colorIndex(player)];
     }
 
+    /** The colour that player chose themselves, or -1 if they never chose one (theirs then comes from their id). */
+    public static int chosenColor(int player) {
+        int[] c = mark(player);
+        return c != null && c[0] >= 0 && c[0] < COLORS.length ? c[0] : -1;
+    }
+
     private static int[] mark(int player) {
         Session s = Session.get();
         if (player == s.getMyId() && s.isActive()) {

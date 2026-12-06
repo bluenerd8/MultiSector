@@ -2,6 +2,8 @@ package multisector.sync;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
+import com.fs.starfarer.api.impl.campaign.intel.BaseIntelPlugin;
+import com.fs.starfarer.api.impl.campaign.intel.MessageIntel;
 import com.fs.starfarer.api.impl.campaign.intel.events.EventFactor;
 import com.fs.starfarer.api.impl.campaign.intel.events.HostileActivityEventIntel;
 import com.fs.starfarer.api.impl.campaign.intel.group.FGAction;
@@ -41,6 +43,8 @@ public final class Crises {
     private static final String W = "crisis";
     private static final long SCAN_NANOS = 5_000_000_000L;
     private static final long STATUS_NANOS = 60_000_000_000L;
+    private static final int STEP = 100;
+    private static final String ICON = "graphics/icons/markets/hostile_activity.png";
 
     private static long nextScan, nextStatus;
     private static boolean primed;
@@ -56,6 +60,7 @@ public final class Crises {
         nextScan = nextStatus = 0;
         primed = false;
         band = lastProgress = -1;
+        pending = -1;
         ops.clear();
         status.clear();
     }
@@ -75,6 +80,8 @@ public final class Crises {
     /** Our meter, for the character file (null if we have none). */
     public static JSONObject current() {
         try {
+            // Still waiting to go back: saved as it was, not lost.
+            if (pending >= 0) return new JSONObject().put("progress", pending);
             HostileActivityEventIntel ha = HostileActivityEventIntel.get();
             if (ha == null || ha.isEnded()) return null;
             return new JSONObject().put("progress", ha.getProgress());
@@ -114,16 +121,30 @@ public final class Crises {
         try {
             if (!Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""))) return;
             HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+            int want = Math.max(0, c.optInt("progress", 0));
             if (ha == null) {
-                log.info("[MultiSector] no colony crisis meter here yet; ours (" + c.optInt("progress") + ") starts again");
+                // A fresh copy has no meter until our colonies are ours again; the game makes one then, at 0.
+                pending = want;
+                log.info("[MultiSector] no colony crisis meter here yet; ours (" + want + ") goes back when it starts");
                 return;
             }
-            int p = Math.max(0, Math.min(ha.getMaxProgress(), c.optInt("progress", 0)));
-            ha.setProgress(p);
-            log.info("[MultiSector] our colony crisis meter is back: " + p + " of " + ha.getMaxProgress());
+            putBack(ha, want);
         } catch (RuntimeException e) {
             log.warn("[MultiSector] couldn't put our colony crisis meter back", e);
         }
+    }
+
+    /** Our meter from the character file, waiting for the game to start one (-1: none waiting). */
+    private static int pending = -1;
+
+    private static void putBack(HostileActivityEventIntel ha, int want) {
+        int p = Math.min(ha.getMaxProgress(), Math.max(want, ha.getProgress()));
+        ha.setProgress(p);
+        pending = -1;
+        // Quiet: a meter put back isn't news (no "passed 300" on every join).
+        primed = false;
+        band = lastProgress = -1;
+        log.info("[MultiSector] our colony crisis meter is back: " + p + " of " + ha.getMaxProgress());
     }
 
     // ---------------------------------------------------------------- told to everyone
@@ -131,6 +152,15 @@ public final class Crises {
     static void frame(Session s, long now) {
         if (now - nextScan < 0) return;
         nextScan = now + SCAN_NANOS;
+        if (pending >= 0) {
+            try {
+                HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+                if (ha != null && !ha.isEnded()) putBack(ha, pending);
+            } catch (RuntimeException e) {
+                log.warn("[MultiSector] couldn't put our colony crisis meter back", e);
+                pending = -1;
+            }
+        }
         try {
             scan(s, now);
         } catch (Exception e) {
@@ -153,6 +183,10 @@ public final class Crises {
             } else if (primed && band >= 0 && b > band) {
                 send(s, "their colony crisis meter passed the minor event mark (" + p + "/" + max + ")"
                         + (top.isEmpty() ? "" : "; most pressure from " + top), meter);
+            } else if (primed && lastProgress >= 0 && p / STEP > lastProgress / STEP) {
+                // Every 100 points told too, so friends see it coming well before an event.
+                send(s, "their colony crisis meter is at " + p + "/" + max
+                        + (top.isEmpty() ? "" : ", mostly " + top), meter);
             }
             band = b;
             lastProgress = p;
@@ -213,7 +247,24 @@ public final class Crises {
         String text = j.optString("text", "");
         if (text.isEmpty()) return;
         log.info("[MultiSector] " + who + "'s colony crisis: " + text);
-        Social.news(p, who == null || who.isEmpty() ? "Player " + p : who, text);
+        String name = who == null || who.isEmpty() ? "Player " + p : who;
+        Social.news(p, name, text);
+        popup(p, name, text);
+    }
+
+    /** The game's own notification on the right, like its crisis alerts: the chat line alone was missed. */
+    private static void popup(int p, String name, String text) {
+        if (multisector.ui.PlayersIntel.crisisNews(p, name, text)) return;
+        try {
+            com.fs.starfarer.api.campaign.CampaignUIAPI ui = Global.getSector().getCampaignUI();
+            if (ui == null) return;
+            MessageIntel m = new MessageIntel(name + "'s colony crisis", Social.colorOf(p));
+            m.addLine(BaseIntelPlugin.BULLET + text, com.fs.starfarer.api.util.Misc.getTextColor());
+            m.setIcon(ICON);
+            ui.addMessage(m);
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't show " + name + "'s colony crisis notice", e);
+        }
     }
 
     // ---------------------------------------------------------------- describing

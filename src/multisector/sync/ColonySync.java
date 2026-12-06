@@ -5,6 +5,7 @@ import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CargoAPI;
 import com.fs.starfarer.api.campaign.CharacterDataAPI;
 import com.fs.starfarer.api.campaign.FactionAPI;
+import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.campaign.LocationAPI;
 import com.fs.starfarer.api.campaign.PlanetAPI;
 import com.fs.starfarer.api.campaign.SectorEntityToken;
@@ -288,6 +289,12 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
     }
 
     /** That player's faction here, or null if the host hasn't said yet. */
+    /** Another player's faction on this game (their colonies'), or null if the host hasn't given them one. */
+    public static FactionAPI factionOfPlayer(String owner) {
+        String id = owner == null ? null : factionOf(owner);
+        return id == null ? null : Global.getSector().getFaction(id);
+    }
+
     private static String factionOf(String owner) {
         int slot = slots().optInt(owner, -1);
         return slot < 0 || slot >= SLOTS ? null : SLOT_PREFIX + slot;
@@ -336,16 +343,40 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         return true;
     }
 
-    /** Host: a faction for a player who has none yet, the one in their mark's colour if it's free. */
+    /**
+     * Host: a player's faction on the other games, the one in their mark's colour. A player who changes their mark's
+     * colour (while here) moves to that colour's faction, if nobody else has it: their colonies, relays, station and
+     * patrols follow on every game ({@link #moved}).
+     */
     private static String assign(Session s, String owner) {
         JSONObject slots = slots();
         int slot = slots.optInt(owner, -1);
-        if (slot >= 0) return SLOT_PREFIX + slot;
         Set<Integer> used = new HashSet<Integer>();
         Iterator<?> it = slots.keys();
-        while (it.hasNext()) used.add(slots.optInt((String) it.next(), -1));
+        while (it.hasNext()) {
+            String n = (String) it.next();
+            if (!n.equals(owner)) used.add(slots.optInt(n, -1));
+        }
         int want = -1;
         for (Session.Player p : s.getPlayers()) if (owner.equals(p.name)) want = Marks.colorIndex(p.id) % SLOTS;
+        if (slot >= 0) {
+            // Only a colour they chose: one from their player id changes with the order players join in.
+            int chose = -1;
+            for (Session.Player p : s.getPlayers()) if (owner.equals(p.name)) chose = Marks.chosenColor(p.id);
+            want = chose < 0 ? -1 : chose % SLOTS;
+            if (want < 0 || want == slot || used.contains(want)) return SLOT_PREFIX + slot;
+            try {
+                slots.put(owner, want);
+            } catch (Exception ignored) {
+                // never with these values
+            }
+            keep(SLOTS_KEY, slots);
+            log.info("[MultiSector] " + owner + " took another colour: their colonies are faction " + SLOT_PREFIX + want
+                    + " on other games now (were " + SLOT_PREFIX + slot + ")");
+            moved(SLOT_PREFIX + slot, SLOT_PREFIX + want);
+            captainsSent = null; // tell everyone now
+            return SLOT_PREFIX + want;
+        }
         if (want < 0 || used.contains(want)) {
             want = -1;
             for (int i = 0; i < SLOTS && want < 0; i++) if (!used.contains(i)) want = i;
@@ -360,6 +391,32 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         log.info("[MultiSector] " + owner + "'s colonies are faction " + SLOT_PREFIX + want + " on other games");
         captainsSent = null; // tell everyone now
         return SLOT_PREFIX + want;
+    }
+
+    /**
+     * A player's things here move from one colour's faction to another: relays, buoys and arrays they own, their
+     * colonies' stations and patrols. Their colonies themselves follow on the next scan ({@link #theirs}).
+     */
+    private static void moved(String from, String to) {
+        int objects = 0, fleets = 0;
+        try {
+            for (LocationAPI loc : Global.getSector().getAllLocations()) {
+                for (SectorEntityToken e : loc.getAllEntities()) {
+                    if (e instanceof CampaignFleetAPI || e.getFaction() == null || !from.equals(e.getFaction().getId())) continue;
+                    if (e.getMarket() != null && !e.getMarket().isPlanetConditionMarketOnly()) continue; // a colony: the scan
+                    e.setFaction(to);
+                    objects++;
+                }
+                for (CampaignFleetAPI f : loc.getFleets()) {
+                    if (f.getFaction() == null || !from.equals(f.getFaction().getId())) continue;
+                    f.setFaction(to, true);
+                    fleets++;
+                }
+            }
+        } catch (RuntimeException ex) {
+            log.warn("[MultiSector] couldn't move everything from " + from + " to " + to, ex);
+        }
+        log.info("[MultiSector] " + from + " -> " + to + ": " + objects + " objects and " + fleets + " fleets moved");
     }
 
     /** Host: who has which faction, and how each looks, to everyone (when it changes, and now and then). */
@@ -457,6 +514,16 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             FactionAPI f = Global.getSector().getFaction(SLOT_PREFIX + i);
             if (f != null) players.add(f);
         }
+        // In the intel screen's Factions list: each other player's faction, not the empty slots (nor ours).
+        Set<String> shown = new HashSet<String>();
+        for (Iterator<?> si = slots.keys(); si.hasNext(); ) {
+            String owner = (String) si.next();
+            if (!owner.equals(me)) shown.add(SLOT_PREFIX + slots.optInt(owner, -1));
+        }
+        for (FactionAPI f : players) {
+            boolean show = shown.contains(f.getId());
+            if (f.isShowInIntelTab() != show) f.setShowInIntelTab(show);
+        }
         while (it.hasNext()) {
             String owner = (String) it.next();
             FactionAPI f = Global.getSector().getFaction(SLOT_PREFIX + slots.optInt(owner, -1));
@@ -547,6 +614,56 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         tookStock = true;
         if (hosting) ruined(s, seen);
         dress();
+        dropOurColourFleets(me);
+    }
+
+    private static long nextColourSweep;
+
+    /**
+     * Our own colour's faction on our own game: what the copy brought of us as the host's game sees us. Its routes
+     * (our colonies' patrols, convoys, scavengers, mercenaries hired by our colonies there) keep making pink fleets
+     * named after our colonies; our colonies are ours here and make their own. Routes and fleets both go.
+     */
+    private static void dropOurColourFleets(String me) {
+        long now = System.nanoTime();
+        if (now - nextColourSweep < 0) return;
+        nextColourSweep = now + 20_000_000_000L;
+        String mine = factionOf(me);
+        if (mine == null) return;
+        int routes = 0, fleets = 0;
+        try {
+            com.fs.starfarer.api.impl.campaign.fleets.RouteManager rm =
+                    com.fs.starfarer.api.impl.campaign.fleets.RouteManager.getInstance();
+            if (rm != null) {
+                for (com.fs.starfarer.api.impl.campaign.fleets.RouteManager.RouteData r
+                        : new ArrayList<com.fs.starfarer.api.impl.campaign.fleets.RouteManager.RouteData>(rm.getRoutes())) {
+                    if (!mine.equals(r.getFactionId())) continue;
+                    CampaignFleetAPI f = r.getActiveFleet();
+                    rm.removeRoute(r);
+                    routes++;
+                    if (f != null && f.isAlive() && mine.equals(f.getFaction().getId())) {
+                        f.despawn();
+                        fleets++;
+                    }
+                }
+            }
+            List<com.fs.starfarer.api.campaign.LocationAPI> locs = new ArrayList<com.fs.starfarer.api.campaign.LocationAPI>();
+            locs.add(Global.getSector().getHyperspace());
+            locs.addAll(Global.getSector().getStarSystems());
+            for (com.fs.starfarer.api.campaign.LocationAPI loc : locs) {
+                for (CampaignFleetAPI f : new ArrayList<CampaignFleetAPI>(loc.getFleets())) {
+                    if (f.isPlayerFleet() || f.getFaction() == null || !mine.equals(f.getFaction().getId())) continue;
+                    f.despawn();
+                    fleets++;
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't clear our colour's fleets", e);
+        }
+        if (routes + fleets > 0) {
+            log.info("[MultiSector] our colour's faction (" + mine + ") isn't anyone here: " + routes + " routes and "
+                    + fleets + " fleets of it gone (our colonies make their own)");
+        }
     }
 
     private static void protect(MarketAPI m, boolean on) {
@@ -718,6 +835,13 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
                 cd.addAdmin(p);
                 for (AdminData ad : cd.getAdmins()) if (ad.getPerson() == p) ad.setMarket(m);
             }
+        }
+        putPeople(m, st.optJSONArray("people"), true);
+        JSONObject flags = st.optJSONObject("flags");
+        if (flags != null) {
+            int n = putFlags(m.getMemoryWithoutUpdate(), flags.optJSONObject("m"));
+            if (m.getPrimaryEntity() != null) n += putFlags(m.getPrimaryEntity().getMemoryWithoutUpdate(), flags.optJSONObject("e"));
+            if (n > 0) log.info("[MultiSector] " + m.getName() + ": " + n + " flags as we left them (reports read, events done)");
         }
         if (st.has("incentives")) m.setImmigrationIncentivesOn(st.optBoolean("incentives"));
         if (st.has("incentiveCredits")) m.setIncentiveCredits((float) st.optDouble("incentiveCredits", 0));
@@ -1026,7 +1150,135 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         }
         List<Long> took = applied.get(m.getId());
         if (took != null) j.put("hits", new JSONArray(took));
+        j.put("people", people(m));
+        j.put("flags", new JSONObject().put("m", flags(m.getMemoryWithoutUpdate()))
+                .put("e", flags(p.getMemoryWithoutUpdate())));
         return j;
+    }
+
+    // ---------------------------------------------------------------- comm directory and once-only flags
+
+    /** The colony's comm directory as the owner has it (not the owner, not AI cores), in its order. */
+    private static JSONArray people(MarketAPI m) throws Exception {
+        JSONArray out = new JSONArray();
+        PersonAPI me = Global.getSector().getPlayerPerson();
+        for (com.fs.starfarer.api.campaign.CommDirectoryEntryAPI e : m.getCommDirectory().getEntriesCopy()) {
+            if (!(e.getEntryData() instanceof PersonAPI)) continue;
+            PersonAPI p = (PersonAPI) e.getEntryData();
+            if (p == me || p.isAICore() || p.getId() == null) continue;
+            out.put(new JSONObject().put("id", p.getId())
+                    .put("first", p.getName() == null || p.getName().getFirst() == null ? "" : p.getName().getFirst())
+                    .put("last", p.getName() == null || p.getName().getLast() == null ? "" : p.getName().getLast())
+                    .put("gender", p.getGender() == null ? "MALE" : p.getGender().name())
+                    .put("portrait", p.getPortraitSprite() == null ? "" : p.getPortraitSprite())
+                    .put("post", p.getPostId() == null ? "" : p.getPostId())
+                    .put("rank", p.getRankId() == null ? "" : p.getRankId())
+                    .put("faction", p.getFaction() == null ? "" : sharedFaction(p.getFaction().getId()))
+                    .put("hidden", e.isHidden()));
+        }
+        return out;
+    }
+
+    /**
+     * The owner's comm directory, the same people on every game and after every join: a fresh copy brought the host's
+     * (and the game made new ones when it became ours again). People missing from it go, unless a quest knows them.
+     */
+    private static void putPeople(MarketAPI m, JSONArray list, boolean ownGame) {
+        if (list == null) return;
+        try {
+            com.fs.starfarer.api.campaign.CommDirectoryAPI dir = m.getCommDirectory();
+            Map<String, PersonAPI> have = new HashMap<String, PersonAPI>();
+            for (com.fs.starfarer.api.campaign.CommDirectoryEntryAPI e : dir.getEntriesCopy()) {
+                if (e.getEntryData() instanceof PersonAPI) {
+                    PersonAPI p = (PersonAPI) e.getEntryData();
+                    if (p.getId() != null) have.put(p.getId(), p);
+                }
+            }
+            PersonAPI me = Global.getSector().getPlayerPerson();
+            Set<String> want = new HashSet<String>();
+            int added = 0, gone = 0;
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject o = list.getJSONObject(i);
+                String id = o.optString("id", "");
+                if (id.isEmpty()) continue;
+                want.add(id);
+                PersonAPI p = have.get(id);
+                boolean isNew = p == null;
+                if (p == null) p = Global.getSector().getImportantPeople().getPerson(id);
+                if (p == null) {
+                    p = Global.getFactory().createPerson();
+                    p.setId(id);
+                }
+                p.setName(new com.fs.starfarer.api.characters.FullName(o.optString("first", ""), o.optString("last", ""),
+                        "FEMALE".equals(o.optString("gender")) ? com.fs.starfarer.api.characters.FullName.Gender.FEMALE
+                                : com.fs.starfarer.api.characters.FullName.Gender.MALE));
+                p.setGender(p.getName().getGender());
+                if (!o.optString("portrait", "").isEmpty()) p.setPortraitSprite(o.optString("portrait"));
+                if (!o.optString("post", "").isEmpty()) p.setPostId(o.optString("post"));
+                if (!o.optString("rank", "").isEmpty()) p.setRankId(o.optString("rank"));
+                String fac = localFaction(o.optString("faction", ""));
+                if (fac != null && !fac.isEmpty() && Global.getSector().getFaction(fac) != null) p.setFaction(fac);
+                if (isNew) {
+                    m.addPerson(p);
+                    dir.addPerson(p);
+                    added++;
+                }
+                com.fs.starfarer.api.campaign.CommDirectoryEntryAPI e = dir.getEntryForPerson(p);
+                if (e != null && e.isHidden() != o.optBoolean("hidden")) e.setHidden(o.optBoolean("hidden"));
+            }
+            for (Map.Entry<String, PersonAPI> e : have.entrySet()) {
+                PersonAPI p = e.getValue();
+                if (want.contains(e.getKey()) || p == me || p.isAICore() || p == m.getAdmin()) continue;
+                // A quest's person stays on a game that isn't the owner's: that quest is that game's.
+                if (!ownGame && Global.getSector().getImportantPeople().getPerson(e.getKey()) != null) continue;
+                dir.removePerson(p);
+                m.removePerson(p);
+                gone++;
+            }
+            if (added + gone > 0) {
+                log.info("[MultiSector] " + m.getName() + "'s comm directory as its owner has it: " + added
+                        + " added, " + gone + " gone, " + want.size() + " in all");
+            }
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't put back " + m.getName() + "'s comm directory", e);
+        }
+    }
+
+    private static boolean ourKey(String k) {
+        return k == null || k.startsWith("$multisector") || k.startsWith("$nex_");
+    }
+
+    /** Lasting yes/no and text flags (a report already read, an event already done): not ours, not timed ones. */
+    private static JSONObject flags(MemoryAPI mem) throws Exception {
+        JSONObject o = new JSONObject();
+        for (String k : mem.getKeys()) {
+            if (ourKey(k) || mem.getExpire(k) > 0f) continue;
+            Object v = mem.get(k);
+            if (v instanceof Boolean || v instanceof String) o.put(k, v);
+        }
+        return o;
+    }
+
+    /** The owner's flags back on their own game: what they'd done (a report read) stays done after a join. */
+    private static int putFlags(MemoryAPI mem, JSONObject want) {
+        if (want == null) return 0;
+        int n = 0;
+        for (String k : new ArrayList<String>(mem.getKeys())) {
+            if (ourKey(k) || mem.getExpire(k) > 0f || want.has(k)) continue;
+            Object v = mem.get(k);
+            if (v instanceof Boolean || v instanceof String) {
+                mem.unset(k);
+                n++;
+            }
+        }
+        for (Iterator<?> it = want.keys(); it.hasNext(); ) {
+            String k = (String) it.next();
+            Object v = want.opt(k);
+            if (!(v instanceof Boolean || v instanceof String) || v.equals(mem.get(k))) continue;
+            mem.set(k, v);
+            n++;
+        }
+        return n;
     }
 
     private static JSONObject storageOf(CargoAPI c) throws Exception {
@@ -1085,7 +1337,16 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             Session s = Session.get();
             if ("captains".equals(e)) {
                 if (isHost(s)) return; // ours to say
-                if (j.has("slots")) keep(SLOTS_KEY, j.getJSONObject("slots"));
+                if (j.has("slots")) {
+                    JSONObject was = slots(), now = j.getJSONObject("slots");
+                    keep(SLOTS_KEY, now);
+                    // A player who took another colour: what's theirs here moves to that colour's faction.
+                    for (Iterator<?> it = now.keys(); it.hasNext(); ) {
+                        String n = (String) it.next();
+                        int a = was.optInt(n, -1), b = now.optInt(n, -1);
+                        if (a >= 0 && b >= 0 && a != b) moved(SLOT_PREFIX + a, SLOT_PREFIX + b);
+                    }
+                }
                 if (j.has("looks")) keep(LOOKS_KEY, j.getJSONObject("looks"));
                 return;
             }
@@ -1300,6 +1561,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
                 }
             }
         }
+        putPeople(m, j.optJSONArray("people"), false);
         JSONObject storage = j.optJSONObject("storage");
         if (storage != null) {
             String wasText = m.getMemoryWithoutUpdate().getString(STORAGE);

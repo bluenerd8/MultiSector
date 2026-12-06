@@ -85,6 +85,18 @@ public final class WorldObjects implements EveryFrameScript {
     /** The place we last looked at, and what was there: id -> state. */
     private static LocationAPI scanned;
     private static final Map<String, String> known = new HashMap<String, String>();
+    /** Salvageable objects here we watch ({@link #OTHER}): id -> their claim, should they go ({type, x, y, name}). */
+    private static final Map<String, JSONObject> claimable = new HashMap<String, JSONObject>();
+
+    // ---- claims: a salvaged object, gone on every game even where it's another copy (another id)
+    private static final String CLAIMS_KEY = "multisector_claims";
+    /** A copy of the same kind this close to where the claimed one was is the same object. */
+    private static final float CLAIM_RADIUS = 1500f;
+    private static final int MAX_CLAIMS = 500;
+    private static final long CLAIMS_NANOS = 60_000_000_000L;
+    /** Host: kept in its save. Friend: the host's latest list. */
+    private static JSONArray claims;
+    private static long nextClaims;
     private long nextScan;
     /** Owner: when we last sent followers everything around us, and to whom (to resend when that changes). */
     private long nextSnapshot;
@@ -124,6 +136,17 @@ public final class WorldObjects implements EveryFrameScript {
             }
         }
         long now = System.nanoTime();
+        if (s.getState() == Session.State.HOSTING && now - nextClaims > 0) {
+            nextClaims = now + CLAIMS_NANOS;
+            JSONArray list = claims();
+            if (list.length() > 0) {
+                try {
+                    s.sendWorldEvent(new JSONObject().put("e", "claims").put("list", list).toString());
+                } catch (Exception e) {
+                    log.warn("[MultiSector] couldn't send the salvaged objects' list", e);
+                }
+            }
+        }
         if (now - nextScan < 0) return;
         nextScan = now + SCAN_NANOS;
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
@@ -169,7 +192,16 @@ public final class WorldObjects implements EveryFrameScript {
 
     /** What changed here since last time goes to everyone. Arriving somewhere just takes stock. */
     private static void scan(Session s, LocationAPI here) {
+        if (here != scanned) {
+            // Arriving: whatever was claimed here on another game goes first, before we take stock.
+            int gone = applyClaims(here);
+            if (gone > 0) log.info("[MultiSector] removed " + gone + " object(s) already salvaged on another game in "
+                    + FleetSync.locationId(here));
+        }
         Map<String, SectorEntityToken> now = objects(here);
+        for (Map.Entry<String, SectorEntityToken> e : now.entrySet()) {
+            if (OTHER.equals(kind(e.getValue()))) claimable.put(e.getKey(), claimOf(e.getValue()));
+        }
         if (here != scanned) {
             scanned = here;
             known.clear();
@@ -193,8 +225,15 @@ public final class WorldObjects implements EveryFrameScript {
             if (now.containsKey(id)) continue;
             it.remove();
             try {
-                s.sendWorldEvent(new JSONObject().put("e", "del").put("loc", locId).put("id", id).toString());
-                log.info("[MultiSector] " + id + " is gone from " + locId);
+                JSONObject del = new JSONObject().put("e", "del").put("loc", locId).put("id", id);
+                JSONObject claim = claimable.remove(id);
+                if (claim != null) {
+                    del.put("claim", claim); // salvaged: gone everywhere, whatever its id there
+                    if (s.getState() == Session.State.HOSTING) record(locId, claim);
+                }
+                s.sendWorldEvent(del.toString());
+                log.info("[MultiSector] " + id + " is gone from " + locId + (claim == null ? "" : " (claimed: "
+                        + claim.optString("name") + ")"));
             } catch (Exception ex) {
                 // never happens with these values
             }
@@ -390,6 +429,16 @@ public final class WorldObjects implements EveryFrameScript {
             NexSync.apply(j); // the host's Nexerelin: who owns which market, and its news
             return;
         }
+        if ("claims".equals(j.optString("e"))) {
+            if (Session.get().getState() != Session.State.CONNECTED) return;
+            claims = j.optJSONArray("list");
+            CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+            LocationAPI here = me == null ? null : me.getContainingLocation();
+            if (here != null && applyClaims(here) > 0) {
+                log.info("[MultiSector] removed objects here already salvaged on another game");
+            }
+            return;
+        }
         try {
             SectorEntityToken talking = NpcSync.dialogTarget();
             if (talking != null && j.optString("id").equals(talking.getId())) {
@@ -409,7 +458,16 @@ public final class WorldObjects implements EveryFrameScript {
         String id = j.optString("id");
         SectorEntityToken e = find(loc, id);
         if ("del".equals(ev)) {
+            JSONObject claim = j.optJSONObject("claim");
+            if (claim != null && Session.get().getState() == Session.State.HOSTING) record(j.optString("loc"), claim);
+            if (e == null && claim != null) e = claimed(loc, claim); // its copy here has another id
             if (e == null) return;
+            if (e == NpcSync.dialogTarget()) {
+                deferred.add(j); // we're salvaging our copy right now: once the dialog closes
+                return;
+            }
+            id = e.getId();
+            claimable.remove(id);
             loc.removeEntity(e);
             if (loc == scanned) known.remove(id);
             log.info("[MultiSector] removed " + id + " from " + j.optString("loc") + ", as on another player's game");
@@ -602,10 +660,102 @@ public final class WorldObjects implements EveryFrameScript {
         }
     }
 
+    // ================================================================ claims
+
+    private static JSONObject claimOf(SectorEntityToken e) {
+        try {
+            return new JSONObject().put("type", String.valueOf(e.getCustomEntityType())).put("name", e.getName())
+                    .put("x", Math.round(e.getLocation().x)).put("y", Math.round(e.getLocation().y));
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /** The claims: the host's from its save (made once), a friend's from the host. */
+    private static JSONArray claims() {
+        if (claims != null) return claims;
+        claims = new JSONArray();
+        if (Session.get().getState() == Session.State.HOSTING) {
+            try {
+                Object o = Global.getSector().getPersistentData().get(CLAIMS_KEY);
+                if (o instanceof String) claims = new JSONArray((String) o);
+            } catch (Exception e) {
+                log.warn("[MultiSector] couldn't read the salvaged objects' list", e);
+            }
+        }
+        return claims;
+    }
+
+    /** Host: one more salvaged object, kept in the save (not twice, and only the latest {@link #MAX_CLAIMS}). */
+    private static void record(String locId, JSONObject claim) {
+        try {
+            JSONArray list = claims();
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject c = list.getJSONObject(i);
+                if (locId.equals(c.optString("loc")) && c.optString("type").equals(claim.optString("type"))
+                        && dist(c, claim) < CLAIM_RADIUS / 4f) return;
+            }
+            JSONArray out = new JSONArray();
+            for (int i = Math.max(0, list.length() - MAX_CLAIMS + 1); i < list.length(); i++) out.put(list.get(i));
+            out.put(new JSONObject(claim.toString()).put("loc", locId));
+            claims = out;
+            Global.getSector().getPersistentData().put(CLAIMS_KEY, out.toString());
+            nextClaims = 0; // tell everyone now
+            log.info("[MultiSector] " + claim.optString("name") + " in " + locId + " is salvaged: gone on every game");
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't note a salvaged object", e);
+        }
+    }
+
+    private static float dist(JSONObject a, JSONObject b) {
+        float dx = (float) (a.optDouble("x") - b.optDouble("x")), dy = (float) (a.optDouble("y") - b.optDouble("y"));
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
+
+    /** Our copy of a claimed object here: the same kind, nearest to where it was, within reach. Null if none. */
+    private static SectorEntityToken claimed(LocationAPI loc, JSONObject claim) {
+        SectorEntityToken best = null;
+        float bestD = CLAIM_RADIUS;
+        for (CustomCampaignEntityAPI c : loc.getCustomEntities()) {
+            if (!OTHER.equals(kind(c)) || !claim.optString("type").equals(String.valueOf(c.getCustomEntityType()))) continue;
+            float dx = c.getLocation().x - (float) claim.optDouble("x"), dy = c.getLocation().y - (float) claim.optDouble("y");
+            float d = (float) Math.sqrt(dx * dx + dy * dy);
+            if (d < bestD) {
+                bestD = d;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    /** Removes our copies of every object claimed in this place. Returns how many. */
+    private static int applyClaims(LocationAPI loc) {
+        JSONArray list = claims();
+        if (list.length() == 0) return 0;
+        String locId = FleetSync.locationId(loc);
+        int n = 0;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject c = list.optJSONObject(i);
+            if (c == null || !locId.equals(c.optString("loc"))) continue;
+            SectorEntityToken e = claimed(loc, c);
+            if (e == null || e == NpcSync.dialogTarget()) continue;
+            log.info("[MultiSector] " + e.getName() + " (" + e.getId() + ") in " + locId
+                    + " was salvaged on another game: removed here too");
+            loc.removeEntity(e);
+            if (loc == scanned) known.remove(e.getId());
+            claimable.remove(e.getId());
+            n++;
+        }
+        return n;
+    }
+
     /** A save is loading: the old world's objects are gone. */
     public static void forget() {
         scanned = null;
         known.clear();
+        claimable.clear();
         deferred.clear();
+        claims = null;
+        nextClaims = 0;
     }
 }
