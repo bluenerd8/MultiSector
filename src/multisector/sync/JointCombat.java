@@ -256,6 +256,8 @@ final class JointCombat {
         private final Map<ShipAPI, Object[]> made = new IdentityHashMap<ShipAPI, Object[]>();
         /** The order we last gave each ship (logged when it changes). */
         private final Map<ShipAPI, String> lastGiven = new IdentityHashMap<ShipAPI, String>();
+        /** When we last logged the ally AI taking each ship off its player's order. */
+        private final Map<ShipAPI, Long> overrideSaid = new IdentityHashMap<ShipAPI, Long>();
         private final Map<Integer, Input> inputs = new ConcurrentHashMap<Integer, Input>();
         /** Per ship a joiner flies: which weapon groups they want on autofire (kept when autopilot swaps the AI). */
         private final Map<ShipAPI, boolean[]> autofire = new IdentityHashMap<ShipAPI, boolean[]>();
@@ -1077,8 +1079,21 @@ final class JointCombat {
                 if (ship == null || !ship.isAlive() || ship.isHulk() || piloted.contains(ship) || playerOf(ship) != jn.id) continue;
                 if (arriving(ship) || !engine.isEntityInPlay(ship)) continue; // an order now, mid-arrival, crashed the game
                 Long last = ordered.get(ship);
-                if (last != null && now - last < 3_000_000_000L) continue;
+                if (last != null && now - last < 1_000_000_000L) continue;
                 try {
+                    // The ally AI here shares its own tasks (objectives to take) out among allied ships, theirs too.
+                    CombatFleetManagerAPI.AssignmentInfo cur = engine.getFleetManager(ship.getOwner())
+                            .getTaskManager(ship.isAlly()).getAssignmentFor(ship);
+                    String want = e.getValue().optString("t");
+                    if (last != null && cur != null && cur.getType() != null && !cur.getType().name().equals(want)
+                            && e.getValue().toString().equals(lastGiven.get(ship))) {
+                        Long said = overrideSaid.get(ship);
+                        if (said == null || now - said > 10_000_000_000L) {
+                            overrideSaid.put(ship, now);
+                            log.info("[MultiSector] the ally AI moved " + ship.getFleetMember().getShipName() + " to "
+                                    + cur.getType() + "; back on " + jn.name + "'s " + want);
+                        }
+                    }
                     if (give(ship, e.getValue())) {
                         if (last == null || !e.getValue().toString().equals(lastGiven.get(ship))) {
                             log.info("[MultiSector] gave " + jn.name + "'s order " + e.getValue().optString("t") + " to "
@@ -1685,6 +1700,16 @@ final class JointCombat {
         private boolean synced;
         private long nextCheck, nextReserves, nextOrders, ordersSentAt;
         private String ordersSent = "";
+        /**
+         * Per ship, the order we pass on, and the one this game shows now and since
+         * when. The game here shares its tasks out among our ships and keeps
+         * reshuffling them; the leader makes each order a fixed one, so a
+         * reshuffle is only passed on once it has lasted (a new order of ours at once).
+         */
+        private final Map<Integer, String> orderPassed = new HashMap<Integer, String>();
+        private final Map<Integer, String> orderSeen = new HashMap<Integer, String>();
+        private final Map<Integer, Long> orderSeenAt = new HashMap<Integer, Long>();
+        private String taskSet = "";
         private boolean retreatSent;
         /** Our real fleet's member ids: what our deployment panel deploys. */
         private final Set<String> realIds = new HashSet<String>();
@@ -1916,6 +1941,17 @@ final class JointCombat {
             for (Map.Entry<Integer, Shown> e : shown.entrySet()) if (e.getValue().ship != null) idOf.put(e.getValue().ship, e.getKey());
             org.json.JSONArray list = new org.json.JSONArray();
             try {
+                // The tasks themselves (not who has them): when these change, we gave an order.
+                List<String> tasks = new ArrayList<String>();
+                List<CombatFleetManagerAPI.AssignmentInfo> all = tm.getAllAssignments();
+                for (int i = 0; all != null && i < all.size(); i++) {
+                    CombatFleetManagerAPI.AssignmentInfo a = all.get(i);
+                    if (a != null) tasks.add(a.getType() + "@" + System.identityHashCode(a.getTarget()));
+                }
+                java.util.Collections.sort(tasks);
+                String set = tasks.toString();
+                boolean newTasks = !set.equals(taskSet);
+                taskSet = set;
                 for (Map.Entry<Integer, Shown> e : shown.entrySet()) {
                     Shown sh = e.getValue();
                     if (sh.ship == null || sh.player != me || sh.ship.isHulk()) continue;
@@ -1936,7 +1972,7 @@ final class JointCombat {
                     } else {
                         o.put("t", "");
                     }
-                    list.put(o);
+                    list.put(new JSONObject(passOn(e.getKey(), o.toString(), newTasks, now)));
                 }
                 String sig = list.toString();
                 if (sig.equals(ordersSent) && now - ordersSentAt < 3_000_000_000L) return;
@@ -1947,6 +1983,36 @@ final class JointCombat {
             } catch (Exception ignored) {
                 // next tick
             }
+        }
+
+        /**
+         * The order to pass on for one ship: what it has here now if we just gave
+         * an order (the tasks changed) or it had none passed on yet; otherwise
+         * the one passed on before, until the new one has lasted 3 s.
+         */
+        private String passOn(int id, String order, boolean newTasks, long now) throws Exception {
+            String was = orderPassed.get(id);
+            JSONObject o = new JSONObject(order);
+            // Same order if the same kind on the same ship or near the same spot (a moving target's spot moves).
+            String key = o.optString("t") + "|" + o.optInt("tgt", 0) + "|" + o.optInt("x", 0) / 500 + "|" + o.optInt("y", 0) / 500;
+            if (!key.equals(orderSeen.get(id))) {
+                orderSeen.put(id, key);
+                orderSeenAt.put(id, now);
+            }
+            boolean lasted = now - orderSeenAt.get(id) >= 3_000_000_000L;
+            if (was == null || newTasks || lasted) {
+                if (was != null && !newTasks && !was.equals(order) && !key.equals(orderKey(was))) {
+                    log.info("[MultiSector] the game here moved ship #" + id + " to " + o.optString("t") + " and kept it 3 s: passed on");
+                }
+                orderPassed.put(id, order);
+                return order;
+            }
+            return was;
+        }
+
+        private static String orderKey(String order) throws Exception {
+            JSONObject o = new JSONObject(order);
+            return o.optString("t") + "|" + o.optInt("tgt", 0) + "|" + o.optInt("x", 0) / 500 + "|" + o.optInt("y", 0) / 500;
         }
 
         private void announce(JSONObject j) throws Exception {
