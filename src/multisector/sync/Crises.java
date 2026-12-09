@@ -61,6 +61,7 @@ public final class Crises {
         primed = false;
         band = lastProgress = -1;
         pending = -1;
+        appliedTo = null;
         ops.clear();
         status.clear();
     }
@@ -81,7 +82,7 @@ public final class Crises {
     public static JSONObject current() {
         try {
             // Still waiting to go back: saved as it was, not lost.
-            if (pending >= 0) return new JSONObject().put("progress", pending);
+            if (pending >= 0 && appliedTo == null) return new JSONObject().put("progress", pending);
             HostileActivityEventIntel ha = HostileActivityEventIntel.get();
             if (ha == null || ha.isEnded()) return null;
             return new JSONObject().put("progress", ha.getProgress());
@@ -117,30 +118,42 @@ public final class Crises {
     /** Our own meter back from the character file (same world only). */
     public static void startFrom(JSONObject export) {
         JSONObject c = export.optJSONObject(KEY);
-        if (c == null) return;
+        if (c == null) {
+            log.info("[MultiSector] the character file has no colony crisis meter; ours starts at 0");
+            return;
+        }
         try {
-            if (!Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""))) return;
-            HostileActivityEventIntel ha = HostileActivityEventIntel.get();
-            int want = Math.max(0, c.optInt("progress", 0));
-            if (ha == null) {
-                // A fresh copy has no meter until our colonies are ours again; the game makes one then, at 0.
-                pending = want;
-                log.info("[MultiSector] no colony crisis meter here yet; ours (" + want + ") goes back when it starts");
+            if (!Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""))) {
+                log.info("[MultiSector] the character file's crisis meter is from another world; ours starts at 0");
                 return;
             }
-            putBack(ha, want);
+            int want = Math.max(0, c.optInt("progress", 0));
+            // Watched for a while: until our colonies are ours again there's no meter, and the game may start a new
+            // one (at 0) after we've put ours into the copy's old one. Each one it starts gets ours.
+            pending = want;
+            appliedTo = null;
+            watchUntil = System.nanoTime() + WATCH_NANOS;
+            HostileActivityEventIntel ha = HostileActivityEventIntel.get();
+            if (ha != null && !ha.isEnded()) {
+                putBack(ha, want);
+            } else {
+                log.info("[MultiSector] no colony crisis meter here yet; ours (" + want + ") goes back when it starts");
+            }
         } catch (RuntimeException e) {
             log.warn("[MultiSector] couldn't put our colony crisis meter back", e);
         }
     }
 
-    /** Our meter from the character file, waiting for the game to start one (-1: none waiting). */
+    /** Our meter from the character file, put into each meter the game starts while watched (-1: none). */
     private static int pending = -1;
+    private static HostileActivityEventIntel appliedTo;
+    private static long watchUntil;
+    private static final long WATCH_NANOS = 600_000_000_000L;
 
     private static void putBack(HostileActivityEventIntel ha, int want) {
         int p = Math.min(ha.getMaxProgress(), Math.max(want, ha.getProgress()));
         ha.setProgress(p);
-        pending = -1;
+        appliedTo = ha;
         // Quiet: a meter put back isn't news (no "passed 300" on every join).
         primed = false;
         band = lastProgress = -1;
@@ -155,7 +168,14 @@ public final class Crises {
         if (pending >= 0) {
             try {
                 HostileActivityEventIntel ha = HostileActivityEventIntel.get();
-                if (ha != null && !ha.isEnded()) putBack(ha, pending);
+                if (ha != null && !ha.isEnded() && ha != appliedTo) {
+                    if (appliedTo != null) log.info("[MultiSector] the game started a new colony crisis meter; ours goes into it too");
+                    putBack(ha, pending);
+                }
+                if (now - watchUntil > 0) {
+                    pending = -1;
+                    appliedTo = null;
+                }
             } catch (RuntimeException e) {
                 log.warn("[MultiSector] couldn't put our colony crisis meter back", e);
                 pending = -1;

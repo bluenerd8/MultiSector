@@ -388,9 +388,26 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             // never with these values
         }
         keep(SLOTS_KEY, slots);
-        log.info("[MultiSector] " + owner + "'s colonies are faction " + SLOT_PREFIX + want + " on other games");
+        log.info("[MultiSector] " + owner + "'s faction on other games is " + SLOT_PREFIX + want);
         captainsSent = null; // tell everyone now
         return SLOT_PREFIX + want;
+    }
+
+    /**
+     * Host: every player has their faction on the other games, colonies or not, so it's in everyone else's Factions
+     * list (kept while they're away). One without colonies only takes a free one: never shared with a colony owner.
+     */
+    private static void assignPlayers(Session s) {
+        JSONObject slots = slots();
+        Set<Integer> used = new HashSet<Integer>();
+        for (Iterator<?> it = slots.keys(); it.hasNext(); ) used.add(slots.optInt((String) it.next(), -1));
+        for (Session.Player p : s.getPlayers()) {
+            if (p.name == null || p.name.isEmpty()) continue;
+            if (!slots.has(p.name) && used.size() >= SLOTS) continue;
+            String f = assign(s, p.name);
+            used.add(Integer.parseInt(f.substring(SLOT_PREFIX.length())));
+            slots = slots();
+        }
     }
 
     /**
@@ -612,7 +629,10 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             }
         }
         tookStock = true;
-        if (hosting) ruined(s, seen);
+        if (hosting) {
+            ruined(s, seen);
+            assignPlayers(s);
+        }
         dress();
         dropOurColourFleets(me);
     }
@@ -1165,7 +1185,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         for (com.fs.starfarer.api.campaign.CommDirectoryEntryAPI e : m.getCommDirectory().getEntriesCopy()) {
             if (!(e.getEntryData() instanceof PersonAPI)) continue;
             PersonAPI p = (PersonAPI) e.getEntryData();
-            if (p == me || p.isAICore() || p.getId() == null) continue;
+            if (p == me || p.isAICore() || p.getId() == null || forHire(p)) continue;
             out.put(new JSONObject().put("id", p.getId())
                     .put("first", p.getName() == null || p.getName().getFirst() == null ? "" : p.getName().getFirst())
                     .put("last", p.getName() == null || p.getName().getLast() == null ? "" : p.getName().getLast())
@@ -1200,7 +1220,8 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             for (int i = 0; i < list.length(); i++) {
                 JSONObject o = list.getJSONObject(i);
                 String id = o.optString("id", "");
-                if (id.isEmpty()) continue;
+                // Officers and admins for hire: each game's own, come and gone by themselves (a copy never left).
+                if (id.isEmpty() || FOR_HIRE.contains(o.optString("post", ""))) continue;
                 want.add(id);
                 PersonAPI p = have.get(id);
                 boolean isNew = p == null;
@@ -1229,6 +1250,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             for (Map.Entry<String, PersonAPI> e : have.entrySet()) {
                 PersonAPI p = e.getValue();
                 if (want.contains(e.getKey()) || p == me || p.isAICore() || p == m.getAdmin()) continue;
+                if (forHire(p) && hiring(p) != null) continue; // this game's own, for hire here now
                 // A quest's person stays on a game that isn't the owner's: that quest is that game's.
                 if (!ownGame && Global.getSector().getImportantPeople().getPerson(e.getKey()) != null) continue;
                 dir.removePerson(p);
@@ -1242,6 +1264,29 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't put back " + m.getName() + "'s comm directory", e);
         }
+    }
+
+    private static final Set<String> FOR_HIRE = new HashSet<String>(java.util.Arrays.asList(
+            Ranks.POST_OFFICER_FOR_HIRE, Ranks.POST_FREELANCE_ADMIN, Ranks.POST_MERCENARY));
+
+    private static boolean forHire(PersonAPI p) {
+        return (p.getPostId() != null && FOR_HIRE.contains(p.getPostId())) || hiring(p) != null;
+    }
+
+    /** The game's own offer of this person for hire, or null. */
+    private static Object hiring(PersonAPI p) {
+        try {
+            for (com.fs.starfarer.api.EveryFrameScript s : Global.getSector().getScripts()) {
+                if (!(s instanceof com.fs.starfarer.api.impl.campaign.events.OfficerManagerEvent)) continue;
+                com.fs.starfarer.api.impl.campaign.events.OfficerManagerEvent ev =
+                        (com.fs.starfarer.api.impl.campaign.events.OfficerManagerEvent) s;
+                Object o = ev.getOfficer(p.getId());
+                return o != null ? o : ev.getAdmin(p.getId());
+            }
+        } catch (RuntimeException ignored) {
+            // can't tell: treated as not for hire
+        }
+        return null;
     }
 
     private static boolean ourKey(String k) {

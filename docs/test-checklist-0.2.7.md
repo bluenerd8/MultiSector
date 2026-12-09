@@ -22,11 +22,20 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - [x] **Colony crises for a friend:** the host's log showed Fable's meter arriving all session (1 → 293/600). Those updates are only in F6; the first chat line was at 300, so nobody saw one.
 - [x] Fable's pirate raid reached the host (log at 300/600: "passed the minor event mark", "Pirate Raid against their colonies in Uruk: assembling"), but only as a bottom-left chat line, which went unseen.
 - [ ] **Crisis in the intel screen (0.2.7_2):** each player whose meter is known gets an entry "<player>'s colony crises" under Players and Colonies, showing the meter and latest news. Crisis news pops up on the right as an update to it (click it to open). It also comes each time a meter passes another 100 points.
-- [ ] **Crisis meter kept over leave/join (0.2.7_2):** Fable's went 302 → 7 on rejoin (and 54 → 40 earlier): the fresh copy had no meter yet, so the saved one was dropped. Now it waits and goes back when the meter starts; their log says "our colony crisis meter is back: N of 600". A crisis operation under way when they left is still lost (the game starts new ones from the meter).
+- [ ] **Crisis meter kept over leave/join (next build):** still reset in 0.2.7_2 (host saw Fable at 18/600 after the join). Now the saved meter goes into every meter the game starts in the first 10 minutes after a join. **Fable's log** says which case it is: "our colony crisis meter is back: N of 600", "the game started a new colony crisis meter", or "the character file has no colony crisis meter" / "...from another world" (then the meter was never saved: tell me). A crisis operation under way when they left is still lost.
 - [ ] **No pink fleets of your own on your game (0.2.7_2):** a friend's copy kept the host's routes for their colonies in their colour's faction (patrols, convoy, scavenger, mercenary scout), so pink "Sol Liberati" fleets kept spawning for them. Now their game removes those; their log says "our colour's faction (...) isn't anyone here: N routes and N fleets of it gone". Their colonies' own patrols come in their own colours instead.
 - [ ] **Colony reports not repeated on join (0.2.7_2):** a report or event at your colony you've already seen (e.g. "a minor report is flagged for your attention") doesn't come back after leaving and joining. The colony's flags go with it; the owner's log says "<colony>: N flags as we left them". Tell me the exact wording if a dialogue still repeats.
-- [ ] **Comm directory kept (0.2.7_2):** your colony's comm directory has the same people after leaving and joining, and the others see the same people there. Log: "<colony>'s comm directory as its owner has it: N added, N gone, N in all".
-- [ ] **Players' factions in the intel screen (0.2.7_2):** Intel → Factions lists each other player's faction under the name and flag they gave it, and not the empty "Player Colonies N" ones. A player's own entry under Players names their faction and crisis meter.
+- [x] Comm directory mostly kept in 0.2.7_2, but an officer for hire kept duplicating (host saw Sol Liberati's list grow 1 → 6).
+- [ ] **No duplicate officers for hire (next build):** officers and admins for hire aren't copied any more (each game makes its own), and stray copies are removed from colony comm directories ("... N gone").
+- [ ] **Every player's faction in the Factions list (next build):** every player who joins gets their own faction (colonies or not), kept while they're away. Intel → Factions shows each other player's faction under the name and flag they chose, with MultiSector's own description; never your own. 0.2.7_2 only gave one to players with colonies, so Fable saw nobody's. Host log: "<player>'s faction on other games is multisector_captain_N".
+- [ ] **(0.2.7_2):** Intel → Factions lists each other player's faction under the name and flag they gave it, and not the empty "Player Colonies N" ones. A player's own entry under Players names their faction and crisis meter.
+
+## Join check: the host verifies each friend's progress (next build)
+Everyone on the new build. Only the host's log is needed.
+- [ ] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" whenever something changes (and every 5 minutes).
+- [ ] A friend leaves and joins again: a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and again at five minutes ("join check 2", which only looks at the crisis meter, faction and colonies still theirs).
+- [ ] If anything came back different (character, level, ships, officers and their levels, story points, credits, AI cores, special items, blueprints, contacts, missions, debt, faction standing, where the fleet is, crisis meter, faction name, a colony's size, buildings, queue, storage, stored ships, stockpile, comm directory, admin, AI cores and items in buildings, free port, hazard pay), the host gets a chat line "Join check: <player>'s game isn't as they left it: ...". Write down what it said: each one is a bug to fix.
+- [ ] The very first join on the new build says "nothing kept from before to compare (first time)": that's expected.
 
 ## 1. Basics (everyone, the whole session)
 - [good probably] Nobody gets "the host ended the session" while the host is still playing.
@@ -86,6 +95,11 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] Their relays and nav buoys stay theirs, even when the host's patrols pass through (the 0.2.3 fix).
 - [tested previously but not the nav buoy one yet] When they come back (fresh copy from the host): their colonies are theirs again, as they left them (their log: "put back <colony> as we left it"), and their faction is at war with the usual factions again.
 - [ ] Anything that happened to their colonies while they were away shows up for them when they return (only if something got through; with protection on there shouldn't be anything).
+
+## Joiners' battle orders stick (0.2.7_3)
+- [ ] In a joint battle, a joiner orders one of their ships to attack an enemy ship. It stays on that enemy until the enemy dies or they change the order, and doesn't wander off to a capture point.
+- [ ] They order a point captured: one of their ships goes and takes it.
+- [ ] If a ship still wanders off: the leader's log has "the ally AI moved <ship> to ..." and the joiner's has "the game here moved ship #N to ...". Send both.
 
 ## After the session
 - Everyone sends their logs.

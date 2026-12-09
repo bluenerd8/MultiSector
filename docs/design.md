@@ -1716,6 +1716,18 @@ This sorts the mods' managers into world routes and player-local spawns before t
 
 **Not tested in a game yet.**
 
+## 81. Every friend's progress kept and checked by the host (`Ledger`), after 0.2.7_2
+
+**Why:** a friend's world is a fresh copy of the host's save on every join, and their progress has to be put back into it: the character file, their colonies as the host keeps them (section 34), the crisis meter (section 78), and so on. Each piece that's missed is lost silently, and the host could only find out from the friend's log. For a long game this has to be checked every time.
+
+- **Sent** by every friend's game, once their character is in: character name, level, credits, story points, ships, officers and their levels; AI cores and special items carried; blueprints known (ships, weapons, fighters, hullmods); contacts by name and active missions; standing with each faction in the Factions list; last month's debt; where their fleet is; faction name; crisis meter; each of their colonies (size, buildings built and being built, build queue, storage stacks and stored ships, stockpile kinds, comm directory people without those for hire, administrator, AI cores, items and improvements in buildings, free port, hazard pay). Not skills, storage at other markets or story progress: skills and other storage came back right in testing, and story progress is the host's (section 66). Where the fleet is isn't a change by itself, only compared at the join check. Sent when any of it changes (credits to the nearest thousand), checked every 15 seconds, and at least every five minutes.
+- **Kept** by the host in its save (`multisector_ledger`, by player name), also while they're away. Logged as "ledger <player>: ..." when it changes.
+- **Join check:** a minute and five minutes after a friend's character is in, their game sends a marked report. The host compares it with the last one from before they left (kept aside at the first check, for the second). The first check: any difference (character, level, ships, officers and their levels, story points, credits beyond 5% and 10k, AI cores, special items, blueprints, missions, debt, contacts missing or new, standing moved more than 5 points, the fleet in another place or more than 2000 away, crisis meter more than 20 lower, faction name, a colony gone or new, size, buildings, queue, storage, stored ships, stockpile by more than 2 kinds, comm directory, administrator, AI cores, items and improvements in buildings, free port, hazard pay) is logged as a warning, "join check N <player>: not as they left it: ...", and said in the host's chat. The second only looks at what comes back late (crisis meter, faction, colonies still theirs): by then play has moved the rest. All kept is logged as "join check N <player>: all as they left it (...)".
+- Nothing is changed by it: it only tells. Fixes come from what it reports.
+- **Limit:** what changed in the last seconds before a friend left (their last report) isn't in it. The very first join on this build has nothing to compare with.
+
+**Not tested in a game yet.**
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:
