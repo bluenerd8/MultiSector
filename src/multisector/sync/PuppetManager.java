@@ -267,6 +267,9 @@ public final class PuppetManager {
         p.name = s.name;
         if (!build(p, comp, s)) return null;
         f.setName(s.name + "'s fleet");
+        // The game puts the fleet's faction before its name. That's the player faction here, ours: a friend's
+        // fleet read "<our faction name> <their name>'s fleet".
+        f.setNoFactionInName(true);
         f.setNoAutoDespawn(true);
         f.setDoNotAdvanceAI(true);
         // Display only: never hostile, never chased, never in anyone's way.

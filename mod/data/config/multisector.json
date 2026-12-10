@@ -50,6 +50,10 @@
 	# or a menu), the world waits. Off: it keeps running, and your date jumps ahead when
 	# you're back (a few minutes of battle is weeks of game time).
 	"holdWhileEveryoneBusy":true,
+	# Every game: when your date jumps ahead (after a battle, a menu or docking), the
+	# routes (patrols, traders and the like, as plans) move on by the days skipped, so
+	# they're where they'd be by now. Off: they pick up where they were.
+	"routesCatchUp":true,
 	# Off (the default): only the host's fast-forward counts. Everyone is told when the host
 	# speeds up; a friend who holds fast-forward too moves at the host's speed, one who doesn't
 	# follows the host's date smoothly. On: a friend's fast-forward speeds up the world as well,

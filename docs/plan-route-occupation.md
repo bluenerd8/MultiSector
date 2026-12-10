@@ -1,6 +1,6 @@
 # Plan: a world that keeps breathing (the world in combat, routes, battles nobody shared)
 
-Worked out on 9 Dec on a PC without Starsector, so nothing here is built or compiled. To be built on the main machine.
+Worked out on 9 Dec on a PC without Starsector, then checked and extended on the main machine on 8–10 Dec (next section). Built so far: route catch-up on date jumps (0.2.8, not released).
 Part of design section 77 ("One set of fleets for everyone").
 
 ## What this should fix, and what it doesn't
@@ -29,6 +29,84 @@ Part of design section 77 ("One set of fleets for everyone").
 **Cautions:**
 - Replacing the route manager touches every fleet in the game. Stage it behind config flags, and keep the old behaviour switchable until a few sessions confirm it.
 - Most of the fixes need step 0 (the engine) and step 5 (the host's ledger). Route occupation alone only fixes the battle view.
+
+## Agreed 8–10 Dec on the main machine (where this differs from below, this wins)
+
+### Checked against the game's source (`starfarer.api.zip`)
+- **Routes move by time advanced, not by the date.** `RouteManager.advance(amount)` turns the frame's time into days and `advanceRoutes(days)` adds them to the current segment. So every date jump (battle, menu, docked) left that game's routes behind. Fixed in 0.2.8 by `RouteCatchUp` (below).
+- **A route with a real fleet doesn't move its segments itself;** the fleet's AI does (`goToAtLeastNext`). So a real fleet that chases or fights goes off its timetable, and whoever runs it must write back position and progress.
+- **The manager makes a route's fleet real itself** (`activeFleet = spawner.spawnFleet(route)`); `RouteData.setActiveFleet` isn't public. A planned route's fleet can't be spawned by hand from outside: it needs our own manager, or Nexerelin's `setForceSpawn`.
+- **`setDelay` holds a route as a plan.** Friends already hold Nexerelin's operations that way (`NexBridge`).
+- **Most managers count their routes by source** (`getNumRoutesFor`), so routes made elsewhere and added to the host's list count toward the host's limits.
+- **Route spawners seen in every census so far** (all four of the user's logs, with Nexerelin, Underworld, JYD, Industrial Evolution, Starlords and others): only vanilla's: `MilitaryBase`, `LionsGuardHQ`, `EconomyFleetRouteManager`, `MercFleetManagerV2`, `MiscFleetRouteManager`, `RuinsFleetRouteManager`, `RaidIntel`, `LuddicPathCellsIntel`, `NearbyEventsEvent`. Mods' factions plug into these (JYD convoys are vanilla trade routes). Underworld's Cabal and the roaming pirates and Pathers are disposable managers, not routes: the bucket's, not the ledger's.
+- **Size, from the census:** about 310 routes in the sector, about 30 of them real at a time, about 100 new ones every 5 minutes.
+
+### What happens today while the host fights (traced in the code)
+- **Keeps going:** the shared clock and the network thread (relaying positions, chat, salvage locks: `ObjectLockTable`), and each friend's own world (their routes, their colonies, their economy copy). That's why host battles feel seamless now: friends run local simulations.
+- **Waits for the host's campaign:** market stock answers and friends' trades (`MarketSync.hostFrame`, queued; two players could buy the same item meanwhile), fleets in the areas the host drives, Nexerelin, bases, bounties, war fleets near friends (stand-ins gone after 3 s), and the host's own routes (now caught up by `RouteCatchUp`).
+- Once the host's ledger holds friends' route managers, a host battle would pause new departures for everyone. The deputy (below) covers that.
+
+### Design decisions
+1. **The host owns the routes; whoever meets a route first makes it real, records its makeup, and reports back.** Friends never create world routes. The first game to make a route's fleet real sends its makeup (ships, officers) to the host; anyone who meets that route later builds exactly that fleet. Same seed alone isn't enough: spawners also read market size, stability and doctrine, and some code rolls its own randomness.
+2. **One rule for who runs a real fleet: the nearest player's game (agreed 10 Dec; replaces the per-area driver for route fleets, and the case list for option B).** For each real NPC fleet, the nearest player is "the player": the fleet runs on their game, with the game's own AI against a real player fleet, so everything player-specific works there unchanged (scans, tribute, transponder checks, pursue flags, encounters, mods' own; the base game's public source alone calls `getPlayerFleet()` 766 times in 303 files, so nothing central could cover it). Every other player is an ordinary fleet to that AI: the NPC presence of option A (their faction, their standings, their real signature). Everyone who doesn't run a fleet follows it.
+   - **Load:** what a client runs today and in single-player (the real fleets within 1.6 ly of its player, typically 10–40). New: taking makeup from the host instead of rolling it, and sending positions of the fleets it runs to nearby players.
+   - **Two or more players near each other:** each fleet goes to whoever is nearer. It switches only when the other is clearly nearer (a margin, e.g. 30% or 1,000 units), never in a battle, dialog or encounter. A patrol heading for B to scan them becomes nearer B as it comes, so B's game takes it, and the scan happens on B's game with vanilla code.
+   - **A fleet A runs that goes for B:** stopped before the fight starts, and the encounter opens on B's game (as `FleetLocks` does on engaging today).
+   - **The hand-over:** with the route record every game has the same fleet (same id and ships), so it's "you run it now" with orders, position, losses and memory flags. The host records the runner.
+   - **To watch:** players flying together cause the most hand-overs; the margin and "never mid-encounter" should keep it down. Log them.
+   - **Not route fleets** (guarded places, story and mission fleets, fleets aimed at one player, player-local spawns until the bucket): today's per-area driver and publish-and-follow, until moved to the same rule.
+3. **Our own route manager, built small.** Step 0 first without replacing the manager (catch-up by `advanceRoutes`, holding by `setDelay`, new routes noticed by walking the list as `RouteCensus` does). Our manager comes in only to hold the *settling* calls on friends (route ends, delay checks, abstract fights), so a route's outcome is decided once, by the host. It treats routes by spawner type: classified ones get our rules, unknown ones pass through untouched. With Nexerelin it must extend `NexRouteManager` (Nexerelin and `NexBridge` cast to it), so two builds.
+4. **The deputy ("route host") during host battles.** After about 20 s of the host in battle, the host's network thread names the first friend on the map. That friend releases its held route-making managers; its new routes go to the host's network thread, which stores and relays them. On the host's return the deputy holds them again and the host adds what was made (its managers count them by source). If the deputy leaves or fights, the next friend takes over; with nobody on the map, nothing is made. The deputy's managers have stale timers: harmless, the counts keep the world full. **The whole host can't move** (economy, markets, Nexerelin's decisions, story, crises run there; only a full save could carry them), so those still wait. The deputy is fallback-first: if running route plans from combat on the host (stage 1 below) proves safe, it covers less.
+5. **Encounter records live on the host's network thread,** not in sector memory, so they keep working while the host fights; written into the save when it's back on the map.
+6. **A background ("dedicated") host is optional, later:** a launcher option "host without playing". It fixes host-only decisions pausing, but not drift, stand-ins or friends' areas freezing. The route engine is needed regardless.
+
+### Limits, and how we get around them
+| Limit | Why | Around it | Left |
+|---|---|---|---|
+| A game in battle runs no campaign code | the engine stops the campaign | clock and network thread keep going; route plans moved from combat; catch-up on return | host decisions wait; the fighting driver's area stands still without a borrow |
+| Fleets exist only near a player | each game spawns only within 1.6 ly of its own player | whoever is near makes it real and reports back | away from all players, only plans (as in single-player) |
+| Same seed ≠ same fleet | spawners read market state; mods roll their own randomness | first-meeting makeup record | fleets with custom scripts or mod data stay with their game; others follow |
+| Plans get settled (raids arrive, routes end) | callbacks run on every game | only the owner (host) settles; others hold the calls | needs our manager, and a decision per manager class |
+| AI knows one "player" | scans, tribute, transponder checks, pursue flags read the local player (766 calls in the public source alone) | the nearest player's game runs each fleet; others are option A presence | the puppet-engagement edge; hand-overs when players fly together |
+| Time counted by advance, not date | routes, economy ticks, maybe colony growth | catch-up on jumps (economy done, routes 0.2.8, colonies to decide) | anything not found yet: log caught-up days |
+| One game runs each fleet | two copies drift | the host records who runs it; first to reach the host wins | a moment of two copies after a race |
+| Not all state can be handed over | flags, orders, attached scripts | carry orders, losses, position, known flags | scripted fleets can only be followed |
+| Drift is permanent until a rejoin | nothing corrects it today | route list summary now and then; add missing, drop extras, log both | fixed within the check interval |
+| The host is the single point | it saves, decides, records | confirmed records; records under game classes; optional dedicated host | the host leaving ends the session |
+| Mods | own managers, data, spawns | census, config allow lists, unknown = local as today | each new mod needs one census pass |
+| Performance | more real fleets, more traffic | the bucket's per-area cap; updates only to players in the area | measure with 4 players |
+
+**Traffic is not the constraint.** Estimates: new routes ~0.1 KB/s, makeup records ~0.1 KB/s, write-backs ~0.6 KB/s, drift summary ~0.1 KB/s: about 1 KB/s in all, against ~12 KB/s per follower that NPC positions already cost. More real fleets near more players is what costs traffic, which the bucket caps.
+
+**Cost per mod:** none for mods that use vanilla's managers (most factions); ~100–200 lines for a mod with its own route-making manager and spawner; ~300–600 for one that replaces the route manager (only Nexerelin known). XStream (`xstream-1.4.10.jar`, shipped with the game) could turn any route's custom data into text generically, but it would drag the markets and planets it points at along; per-type translators are safer.
+
+### AI: option A in detail (agreed 10 Dec)
+- **Each client's fleet is an ordinary friendly fleet to the AI, with that client's own standings:** their colour faction is friendly to all players and has, toward NPC factions, exactly that player's relations (resent on change). The game's AI then chases, avoids and counts allies by its own rules, mods included. Believed (the AI is obfuscated; to confirm in a test): the AI weighs the whole battle that would happen, nearby fleets that would join included. Our hand-made `PlayerAggro` compares one NPC with one client only (≥ 60% of its fleet points, line 273) and ignores allies on both sides.
+- **The real signature, not the display one.** Puppets carry +1,000,000 sensor profile and detected range so players always see each other (`PuppetManager`, lines 276–284). Un-hidden from the AI, every hostile in the system would come at once. For the AI the puppet must carry its player's real profile (`PlayerAggro` already sends it); seeing other players has to come another way (forced visible to the local player only: to find in the API). A config multiplier (say ×1.25) only if more aggression is wanted on purpose.
+- **Transponder:** every fleet has one in the API; set the puppet's to match its player's, and hostility for flying dark may simply work. To verify.
+- **The game weighs a puppet but never steers it,** and never pulls it into a battle by itself.
+- **Battle rules (no compounding).** In single-player the campaign stops during a battle, so nothing joins mid-fight; in multiplayer the world keeps moving, so we impose it:
+  1. A client in a battle is hidden from the AI again (ignored by other fleets) while it runs; pursuers give up.
+  2. A battle's fleets are fixed at its start, on every game (extends `NpcSync.advanceOutsideOurBattle`, which does this for our own battle, to the battles of others our game shows).
+  3. Other players can still join, by choice.
+  4. A short safe period after the battle (start at about one game day, ~10 s; config), then the option A rules return.
+  5. NPCs in someone else's battle are out of play for chasing, avoiding and joining until it ends.
+- **Option B is the nearest-player rule (decision 2):** the player-only cases (cargo scans, transponder hostility, tribute demands, pursue-player flags, mods' own) happen because a fleet close to a player runs on that player's game. No list of cases. Option A covers how fleets see players from a distance; the rule covers everything up close.
+- Do A with the rule, before the bucket: together they replace `PlayerAggro`'s hand-made chasing with the game's own.
+
+### Also to do
+- **Market trades during host battles:** answer stock requests and apply trades from the network thread, or lock an item a friend bought until the host has applied it.
+- **The hyperspace follow radius as settings** (`ZonePlanner.JOIN` 4,000 / `LEAVE` 5,500) and `NpcSync.PUB_RADIUS` (8,000). Leave the game's route spawn radius alone (shared with every mod).
+- **Decisions still open:** colony growth on the shared date (catch up, or pause with the player); Nexerelin-only first, or both builds.
+
+### Build order (agreed 10 Dec, replaces "Build order" below)
+1. **0.2.8:** routes catch up on date jumps (`RouteCatchUp`, built: config `routesCatchUp`, on); the progress-ledger rework (built: the join check reads only what the host already gets, design section 81).
+2. **0.2.9a:** the host's route record for vanilla types: same routes and seeds everywhere, friends' route-making managers held, the first-meeting makeup record, the drift check. Test session.
+3. **0.2.9b:** the deputy. Test session with real host battles.
+4. **0.2.10:** losses and checkpoints written back to routes, route occupation (battles nobody shared), then the nearest-player rule with AI option A and the battle rules.
+5. **Later:** Nexerelin's manager, the bucket, non-route fleets moved to the nearest-player rule, the dedicated-host launcher option.
+
+Rough size: parts 2–3 about 2,000–3,000 lines in all, most of it the per-spawner translators and the holding of each manager (each needs its source read).
 
 ## AI around players who aren't driving (aggro, evasion, cargo scans)
 

@@ -25,6 +25,7 @@ public final class MultiSectorConfig {
     private static boolean jointBattleDeployAll = true;
     private static boolean jointBattleChecks = true;
     private static boolean holdWhileEveryoneBusy = true;
+    private static boolean routesCatchUp = true;
     private static boolean friendsCanFastForward = false;
     private static boolean waitForHost = true;
     private static boolean endWhenHostLeaves = true;
@@ -89,6 +90,7 @@ public final class MultiSectorConfig {
             jointBattleDeployAll = json.optBoolean("jointBattleDeployAll", true);
             jointBattleChecks = json.optBoolean("jointBattleChecks", true);
             holdWhileEveryoneBusy = json.optBoolean("holdWhileEveryoneBusy", true);
+            routesCatchUp = json.optBoolean("routesCatchUp", true);
             friendsCanFastForward = json.optBoolean("friendsCanFastForward", false);
             waitForHost = json.optBoolean("waitForHost", true);
             endWhenHostLeaves = json.optBoolean("endWhenHostLeaves", true);
@@ -196,6 +198,8 @@ public final class MultiSectorConfig {
     public static boolean isJointBattleChecks() { return jointBattleChecks; }
     /** Host: the shared world waits while nobody is on the map (everyone in a battle, dialog or menu). */
     public static boolean isHoldWhileEveryoneBusy() { return holdWhileEveryoneBusy; }
+    /** Every game: when the date jumps (after a battle, a menu, docking), routes move on by the days it skipped. */
+    public static boolean isRoutesCatchUp() { return routesCatchUp; }
     /** Host: a friend's fast-forward speeds the world up for everyone, the host's game included. */
     public static boolean isFriendsCanFastForward() { return friendsCanFastForward; }
     /** Friends: a shared world loaded before the host is up waits, paused, and keeps trying to join. */

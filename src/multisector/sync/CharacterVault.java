@@ -113,6 +113,7 @@ public final class CharacterVault {
             if (had != null && new JSONObject(had).optLong("exportedAt") > d.optLong("exportedAt")) return;
             d.put("lastPlayer", m.fromName == null ? "" : m.fromName.trim());
             all.put(id, d.toString());
+            Ledger.noteCharacter(m.fromName); // for the host's join check
             if (had == null) log.info("[MultiSector] keeping " + m.fromName + "'s character " + name(d) + " in our save");
         } catch (Exception e) {
             log.warn("[MultiSector] bad character from " + m.fromName + ": " + e);

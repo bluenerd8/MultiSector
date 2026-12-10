@@ -141,7 +141,7 @@ public final class WorldState implements EveryFrameScript {
             BaseSync.frame(s, now);
             SourceFleets.frame(s, now); // guarded places' losses, the same on every game
             Crises.frame(s, now); // our colony crises, told to everyone
-            Ledger.frame(s, now); // our progress, kept by the host for its join check
+            Ledger.frame(s, now); // host: each friend's progress, checked when they rejoin
             RouteCensus.frame(s, now); // logging only: who makes the world's fleets (design section 77)
             StoryFlags.frame(s, now);
             WorldStory.frame(s, now);
@@ -189,8 +189,6 @@ public final class WorldState implements EveryFrameScript {
                 StationKills.apply(j);
             } else if (Crises.handles(w)) {
                 Crises.apply(j);
-            } else if (Ledger.handles(w)) {
-                Ledger.apply(j);
             } else if (SourceFleets.handles(w)) {
                 SourceFleets.apply(j);
             } else if (BaseSync.handles(w)) {

@@ -421,6 +421,7 @@ final class JointCombat {
                     if (jn.retreat) retreat(jn);
                     pilot(jn);
                     if (orderTick) applyOrders(jn);
+                    else keepOrders(jn);
                 }
                 countShots();
                 long now = System.nanoTime();
@@ -1105,6 +1106,44 @@ final class JointCombat {
                 } catch (RuntimeException ex) {
                     log.warn("[MultiSector] couldn't give " + jn.name + "'s order to " + ship.getFleetMember().getShipName(), ex);
                     ordered.put(ship, now);
+                }
+            }
+        }
+
+        /**
+         * Every frame between order ticks: a ship the ally AI just pulled off its player's order (onto its own
+         * objectives) gets that same order back at once, before it turns. The ally AI shares its tasks out again
+         * and again; put back only every half second or so, the ship wobbled between the two (0.2.7_3 logs: escorts
+         * pulled onto capture points every few seconds). Only orders we've already made: a cheap check per ship.
+         */
+        private void keepOrders(JointBattle.Joiner jn) {
+            for (Map.Entry<Integer, JSONObject> e : jn.orders.entrySet()) {
+                ShipAPI ship = byId.get(e.getKey());
+                if (ship == null || !ship.isAlive() || ship.isHulk() || piloted.contains(ship) || playerOf(ship) != jn.id) continue;
+                Object[] had = made.get(ship);
+                if (had == null) continue;
+                JSONObject o = e.getValue();
+                String sig = o.optString("t") + "|" + o.optInt("tgt", 0) + "|" + o.optInt("x", 0) / 200 + "|" + o.optInt("y", 0) / 200;
+                if (!sig.equals(had[0])) continue; // a new order: the next tick makes it
+                try {
+                    CombatFleetManagerAPI fm = engine.getFleetManager(ship.getOwner());
+                    com.fs.starfarer.api.combat.CombatTaskManagerAPI tm = fm.getTaskManager(ship.isAlly());
+                    CombatFleetManagerAPI.AssignmentInfo cur = tm.getAssignmentFor(ship);
+                    CombatFleetManagerAPI.AssignmentInfo want = (CombatFleetManagerAPI.AssignmentInfo) had[1];
+                    if (cur == want || (cur != null && cur.getType() == want.getType() && cur.getTarget() == want.getTarget())) continue;
+                    if (!tm.getAllAssignments().contains(want)) continue; // gone (its target died): the tick decides
+                    com.fs.starfarer.api.combat.DeployedFleetMemberAPI dfm = fm.getDeployedFleetMember(ship);
+                    if (dfm == null || arriving(ship) || !engine.isEntityInPlay(ship)) continue;
+                    tm.giveAssignment(dfm, want, false);
+                    long now = System.nanoTime();
+                    Long said = overrideSaid.get(ship);
+                    if (said == null || now - said > 10_000_000_000L) {
+                        overrideSaid.put(ship, now);
+                        log.info("[MultiSector] the ally AI moved " + ship.getFleetMember().getShipName() + " to "
+                                + (cur == null ? "its own choice" : cur.getType()) + "; put straight back on " + jn.name + "'s " + o.optString("t"));
+                    }
+                } catch (RuntimeException ex) {
+                    made.remove(ship); // let the tick start this order again
                 }
             }
         }

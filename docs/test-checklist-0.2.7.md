@@ -31,10 +31,11 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - [ ] **(0.2.7_2):** Intel → Factions lists each other player's faction under the name and flag they gave it, and not the empty "Player Colonies N" ones. A player's own entry under Players names their faction and crisis meter.
 
 ## Join check: the host verifies each friend's progress (next build)
-Everyone on the new build. Only the host's log is needed.
-- [ ] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" whenever something changes (and every 5 minutes).
-- [ ] A friend leaves and joins again: a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and again at five minutes ("join check 2", which only looks at the crisis meter, faction and colonies still theirs).
-- [ ] If anything came back different (character, level, ships, officers and their levels, story points, credits, AI cores, special items, blueprints, contacts, missions, debt, faction standing, where the fleet is, crisis meter, faction name, a colony's size, buildings, queue, storage, stored ships, stockpile, comm directory, admin, AI cores and items in buildings, free port, hazard pay), the host gets a chat line "Join check: <player>'s game isn't as they left it: ...". Write down what it said: each one is a bug to fix.
+Only the host's log is needed. The host checks what it already gets from each friend's game (their character file, colony reports, contacts and blueprints), so nothing extra is sent.
+- [ ] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" when something new arrives from their game.
+- [ ] A friend leaves and joins again: about a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and at five minutes "join check 2" (crisis meter, faction and their colonies).
+- [ ] If anything came back different (character, level, ships, officers and their levels, story points, credits, AI cores, special items, blueprints, contacts, faction standing, where the fleet is, crisis meter, faction name, a colony's size, buildings, queue, storage, stored ships, stockpile, comm directory, admin, AI cores and items in buildings, free port, hazard pay), the host gets a chat line "Join check: <player>'s game isn't as they left it: ...". Write down what it said: each one is a bug to fix.
+- [ ] "nothing new from their game yet for: colonies" (or contacts and blueprints) means their game hadn't reported those yet at that check: note it if it shows at check 2.
 - [ ] The very first join on the new build says "nothing kept from before to compare (first time)": that's expected.
 
 ## 1. Basics (everyone, the whole session)
@@ -99,7 +100,16 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## Joiners' battle orders stick (0.2.7_3)
 - [ ] In a joint battle, a joiner orders one of their ships to attack an enemy ship. It stays on that enemy until the enemy dies or they change the order, and doesn't wander off to a capture point.
 - [ ] They order a point captured: one of their ships goes and takes it.
+- [ ] (0.2.8) No wobbling: a joiner's ship on an order doesn't keep turning towards a capture point and back. The leader's log may show "the ally AI moved <ship> to ...; put straight back on <name>'s ...", at most every 10 s per ship.
 - [ ] If a ship still wanders off: the leader's log has "the ally AI moved <ship> to ..." and the joiner's has "the game here moved ship #N to ...". Send both.
+
+## Other players' fleet names (next build)
+- [ ] Hover over another player's fleet: it reads "<their name>'s fleet", without your own faction's name in front (it used to say e.g. "Lmsonia green's fleet" once the host had named their faction).
+
+## Routes keep up after battles and menus (next build)
+- [ ] The host fights a battle of a few minutes. Afterwards the host's log has "the date jumped N days: M routes moved on by it".
+- [ ] A friend spends a while in a market or the refit screen: the same line in their log, with small jumps.
+- [ ] Nothing odd after a long battle: no burst of fleets appearing around you, no fleet jumping across the map.
 
 ## After the session
 - Everyone sends their logs.

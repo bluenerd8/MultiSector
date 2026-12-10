@@ -60,7 +60,10 @@ final class ClockAccess {
         CampaignClockAPI c = Global.getSector().getClock();
         long before = c.getTimestamp();
         gameMillis = notBackIntoLastMonth(c, before, gameMillis);
-        if (gameMillis > before) EconomyCatchUp.skipped((gameMillis - before) / 86_400_000f);
+        if (gameMillis > before) {
+            EconomyCatchUp.skipped((gameMillis - before) / 86_400_000f);
+            RouteCatchUp.skipped((gameMillis - before) / 86_400_000f);
+        }
         setClock(c, gameMillis);
         long jumped = gameMillis - before;
         if (Math.abs(jumped) >= ORBIT_MIN_MILLIS) {
@@ -83,6 +86,7 @@ final class ClockAccess {
         long jumped = gameMillis - before;
         if (jumped <= 0) return;
         EconomyCatchUp.skipped(jumped / 86_400_000f);
+        RouteCatchUp.skipped(jumped / 86_400_000f);
         setClock(c, gameMillis);
         float seconds = jumped / 86_400_000f * c.getSecondsPerDay();
         owed += seconds;

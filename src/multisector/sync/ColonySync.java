@@ -1630,6 +1630,23 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         st.remove("storage");
         st.remove("e");
         m.getMemoryWithoutUpdate().set(STATE, st.toString());
+        Ledger.noteColonies(j.optString("owner", "")); // for the host's join check
+    }
+
+    /**
+     * Host: what it keeps for a player's colony, as its owner last described it: {state, storage (or null)}. Null
+     * if the colony isn't that player's or nothing is kept.
+     */
+    static JSONObject[] keptFor(MarketAPI m, String owner) {
+        if (m == null || owner == null || !owner.equals(ownerOf(m))) return null;
+        try {
+            String st = m.getMemoryWithoutUpdate().getString(STATE);
+            if (st == null || st.isEmpty()) return null;
+            String storage = m.getMemoryWithoutUpdate().getString(STORAGE);
+            return new JSONObject[]{new JSONObject(st), storage == null || storage.isEmpty() ? null : new JSONObject(storage)};
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // ================================================================ founding and abandoning, on the founder's game

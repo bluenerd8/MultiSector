@@ -237,6 +237,7 @@ public final class WorldBound {
             backupDirty = true;
             log.info("[MultiSector] kept " + name + "'s contacts and blueprints (" + n + ")");
         }
+        Ledger.noteRecord(name); // ours matches theirs now: for the host's join check
         s.sendSocialTo(m.from, new JSONObject().put("k", "wback").put("seq", n).put("sum", sum).put("ok", true).toString());
     }
 
@@ -836,6 +837,19 @@ public final class WorldBound {
     }
 
     /** Every player's records, or null if they're stored but can't be read (never treated as none). */
+    /** Host: the contacts and blueprints record it keeps for this player, or null. */
+    static JSONObject recordOf(String name) {
+        JSONObject all = storeOrNull();
+        JSONObject had = all == null || name == null ? null : all.optJSONObject(name.trim());
+        if (had == null) return null;
+        try {
+            Object d = had.opt("d");
+            return d instanceof JSONObject ? (JSONObject) d : d == null ? null : new JSONObject(d.toString());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static JSONObject storeOrNull() {
         Object o = Global.getSector().getPersistentData().get(STORE_KEY);
         if (o == null) return new JSONObject();

@@ -1716,17 +1716,42 @@ This sorts the mods' managers into world routes and player-local spawns before t
 
 **Not tested in a game yet.**
 
-## 81. Every friend's progress kept and checked by the host (`Ledger`), after 0.2.7_2
+## 81. Every friend's progress checked by the host when they rejoin (`Ledger`), after 0.2.7_2
 
-**Why:** a friend's world is a fresh copy of the host's save on every join, and their progress has to be put back into it: the character file, their colonies as the host keeps them (section 34), the crisis meter (section 78), and so on. Each piece that's missed is lost silently, and the host could only find out from the friend's log. For a long game this has to be checked every time.
+**Why:** a friend's world is a fresh copy of the host's save on every join, and their progress has to be put back into it: the character file, their colonies as the host keeps them (section 34), the crisis meter (section 78), contacts and blueprints (`WorldBound`), and so on. Each piece that's missed is lost silently, and the host could only find out from the friend's log. For a long game this has to be checked every time.
 
-- **Sent** by every friend's game, once their character is in: character name, level, credits, story points, ships, officers and their levels; AI cores and special items carried; blueprints known (ships, weapons, fighters, hullmods); contacts by name and active missions; standing with each faction in the Factions list; last month's debt; where their fleet is; faction name; crisis meter; each of their colonies (size, buildings built and being built, build queue, storage stacks and stored ships, stockpile kinds, comm directory people without those for hire, administrator, AI cores, items and improvements in buildings, free port, hazard pay). Not skills, storage at other markets or story progress: skills and other storage came back right in testing, and story progress is the host's (section 66). Where the fleet is isn't a change by itself, only compared at the join check. Sent when any of it changes (credits to the nearest thousand), checked every 15 seconds, and at least every five minutes.
-- **Kept** by the host in its save (`multisector_ledger`, by player name), also while they're away. Logged as "ledger <player>: ..." when it changes.
-- **Join check:** a minute and five minutes after a friend's character is in, their game sends a marked report. The host compares it with the last one from before they left (kept aside at the first check, for the second). The first check: any difference (character, level, ships, officers and their levels, story points, credits beyond 5% and 10k, AI cores, special items, blueprints, missions, debt, contacts missing or new, standing moved more than 5 points, the fleet in another place or more than 2000 away, crisis meter more than 20 lower, faction name, a colony gone or new, size, buildings, queue, storage, stored ships, stockpile by more than 2 kinds, comm directory, administrator, AI cores, items and improvements in buildings, free port, hazard pay) is logged as a warning, "join check N <player>: not as they left it: ...", and said in the host's chat. The second only looks at what comes back late (crisis meter, faction, colonies still theirs): by then play has moved the rest. All kept is logged as "join check N <player>: all as they left it (...)".
+**Built only from what already reaches the host** (reworked before release: the first version had friends collect and send a summary of their own, duplicating these). So it checks the real restore paths, with one source for each fact and no extra traffic:
+- **the character file** (`CharacterVault`, sent every 30 s when it changes, and again on every new connection): character name, level, story points, credits, ships, officers and their levels, AI cores and special items carried, standing with each faction in the Factions list, where the fleet is, the crisis meter;
+- **the colony reports** (`ColonySync`, the record the host keeps on each colony, `ColonySync.keptFor`): size, buildings built and being built, build queue, storage stacks and stored ships, stockpile kinds, comm directory people, administrator, AI cores, items and improvements in buildings, free port, hazard pay;
+- **the world-bound record** (`WorldBound.recordOf`): contacts by name, blueprints known (ships, weapons, fighters, hullmods);
+- the player's faction name (`ColonySync.factionOfPlayer`).
+
+Each receiver notes when a record arrived (`Ledger.noteCharacter`, `noteColonies`, `noteRecord`). Not checked: skills and storage at other markets (right in testing), story progress (the host's, section 66), missions and debt (in none of the records).
+
+- **Kept** in the host's save (`multisector_ledger`, by player name): what the host had for them, updated only from records their game has sent since joining, read only when a record arrived (character files are big). Logged as "ledger <player>: ..." when it changes.
+- **Join check**, on the host, every 15 s for each friend on: what the host had when they joined is the one to compare with.
+  - **Check 1:** once a fresh character file has come since joining and a minute has passed. Character, level, ships, officers and their levels, story points, credits beyond 5% and 10k, AI cores, special items, standing moved more than 5 points, the fleet in another place or more than 2000 away.
+  - **Check 2,** five minutes in: what comes back late. Crisis meter more than 20 lower, faction name, and the colonies (gone or new, size, buildings, queue, storage, stored ships, stockpile by more than 2 kinds, comm directory, administrator, AI cores, items, improvements, free port, hazard pay), but only if their game has sent a colony report since joining: otherwise the host's record is still the one from before, and the check says "nothing new from their game yet for: colonies".
+  - **Contacts and blueprints** are compared once, at the first check after their record has come since joining.
+  - Differences are logged as a warning, "join check N <player>: not as they left it: ...", and said in the host's chat. All kept: "join check N <player>: all as they left it (...)".
 - Nothing is changed by it: it only tells. Fixes come from what it reports.
-- **Limit:** what changed in the last seconds before a friend left (their last report) isn't in it. The very first join on this build has nothing to compare with.
+- **Limit:** what changed in the last seconds before a friend left (after their last record) isn't in it. The first join on this build has nothing to compare with.
 
 **Not tested in a game yet.**
+
+## 82. Routes catch up when the date jumps (`RouteCatchUp`), after 0.2.7_3
+
+The first step of the route plan ([plan-route-occupation.md](plan-route-occupation.md), "Agreed 8–10 Dec").
+
+**The problem.** A route's schedule moves by the time its game advances: `RouteManager.advance(amount)` turns each frame into days and `advanceRoutes(days)` adds them to the route's current leg. The date doesn't come into it. The shared clock jumps a game's date instead of running it while its player is in a battle, a menu or docked (`ClockAccess.set` and `follow`), so every jump left that game's routes behind: the host's by the length of each of its battles, each friend's by a different amount. The same route ended up at a different point of its schedule on each game.
+
+**The fix.** Wherever the economy is given skipped days (`EconomyCatchUp.skipped`), the routes are too: `advanceRoutes` (protected, through `privateLookupIn`) is called in steps of 0.1 day, like frames, at most 600 steps a jump. Nothing is spawned or despawned there: the next real frame does that, as the game would.
+- **Routes with a real fleet** are put back as they were (leg and its elapsed days): the fleet's own AI moves those along, and it didn't move.
+- **On a friend's game, Nexerelin's war operations** keep their delay: they're the host's, held back here a day at a time (`NexBridge`), and counting the jump off the delay would release them.
+- Logged for jumps of half a day or more: "the date jumped N days: M routes moved on by it (K ended); J with a fleet out and H held for the host left as they were".
+- Config `routesCatchUp` (on). Off: routes pick up where they were, as before.
+
+**Not tested in a game yet.** To verify: that the game doesn't advance routes in menus itself (then menu time would count twice; the census's route positions before and after a menu will show it).
 
 ## Still to do (roadmap)
 
@@ -1739,7 +1764,7 @@ Kept here so they aren't lost between test rounds:
      **Integrity:** each record carries a format version, the player, the world seed, a sequence number and a checksum. The host answers with the sequence and checksum, and the friend's game sends again until it does. An older sequence never replaces a newer one. A record is applied only to its own world seed. On load it's checked and parsed whole before anything is applied (all or nothing, and the player is told why if not). The host also writes a readable backup to `saves/common`, never loaded, for recovery by hand.
   4. **Passing a contract:** the owner's game sends the mission's record to another player, whose game rebuilds it, and the owner's ends.
 
-- **One set of fleets for everyone (section 77, agreed 6 Dec):** route logging and ids from the route seed built (section 79, not released). Next: the host's route ledger and per-route state ledger (0.2.4a), the bucket for player-local spawns (0.2.4b), then borrow and hand back for a busy driver, and the crisis owner's game running the attacked system (0.2.5). Planned next: the world keeps running while its driver (above all the host) fights, routes kept to the shared date, and occupying a battle's route ([plan-route-occupation.md](plan-route-occupation.md)).
+- **One set of fleets for everyone (section 77, agreed 6 Dec):** route logging and ids from the route seed built (section 79, not released). Next: the host's route ledger and per-route state ledger (0.2.4a), the bucket for player-local spawns (0.2.4b), then borrow and hand back for a busy driver, and the crisis owner's game running the attacked system (0.2.5). Routes catch up on date jumps: built (section 82, 0.2.8). Next, agreed 10 Dec: the host owns the routes (first-meeting fleet record, friends hold their route-making managers, drift check) in 0.2.9a, the deputy during host battles in 0.2.9b, write-back, route occupation and AI option A in 0.2.10 ([plan-route-occupation.md](plan-route-occupation.md)).
 - **Colony crises:** meter carryover, the host's meter out of fresh copies, and stage broadcasts with the F6 line are built (section 78, 0.2.3). Still to do: the Hegemony AI inspection announced; permanent crisis deals carried over; a per-player crisis intel under the Players tag; bribing or fighting another player's inspection on their behalf (section 77).
 - **NPC factions' own activity:** Nexerelin's part is the host's from 0.1.18 (phase 1, section 35). Pirate and Pather bases and their bounties are the host's from section 62. Still each game's own: the vanilla game's raids and expeditions, inspections, and commodity events (next, in that order).
 - **Nexerelin phase 2: built, not yet tested** (section 39). All three parts are in: war fleets near every player and fightable by anyone, NPC markets' state from the host, and a friend's raids, bombardments and agents going up to it.
