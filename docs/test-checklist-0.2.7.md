@@ -112,6 +112,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] Nothing odd after a long battle: no burst of fleets appearing around you, no fleet jumping across the map.
 
 ## Missions kept over a rejoin (next build)
+- [ ] **A beaten colony crisis stays beaten.** A friend beats a crisis attack (it shows "over: called off" in the host's log). They leave and rejoin: their log says "our colony crisis outcomes are back: {$defeatedDiktatAttack=true...}", and that faction never attacks again. While the attack is on, the host's log shows "... N% of its strength left (beaten below 33%)"; when another player fights one of its fleets, the owner's log says "our colony crisis: ...". If it isn't beaten, send the owner's and the fighter's logs.
 - [ ] **Custom production on a friend's game.** On a fresh copy, open Intel > Production: the gathering point is one of the friend's own colonies, not the host's (their log: "custom production now delivered to ..."). Order something, let a month end: it arrives in that colony's storage and is charged. Then leave and rejoin before it's built: the order is still in the queue (log: "missions kept: ..., N custom production orders").
 - [ ] A friend with a production contract (a contact's "produce X units of Y" job) leaves and rejoins: it's back in their intel (Missions), with the same monthly pay and months left. Their log has "missions kept: ... 1 production contract".
 - [ ] At the next month's end, its pay is in their monthly report under the colonies.

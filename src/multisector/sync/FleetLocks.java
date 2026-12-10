@@ -414,6 +414,9 @@ public final class FleetLocks {
             removed++;
         }
         log.info("[MultiSector] " + by + "'s battle with " + f.getName() + ": " + removed + " ships lost");
+        String attack = removed > 0 ? Crises.attackOf(f) : null; // one of our colony crisis's fleets
+        if (attack != null) log.info("[MultiSector] our colony crisis: " + attack + " (counted after "
+                + (data.getNumMembers() == 0 ? "the fleet is gone" : "its next update") + ")");
         // A Nexerelin war fleet: its operation counts what's gone, as it would after a battle on our game.
         if (removed > 0 && multisector.nex.Nex.isWarFleet(f)) {
             data.setSyncNeeded();

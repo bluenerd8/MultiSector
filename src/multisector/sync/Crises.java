@@ -1,6 +1,18 @@
 package multisector.sync;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.CampaignFleetAPI;
+import com.fs.starfarer.api.campaign.rules.MemoryAPI;
+import com.fs.starfarer.api.impl.campaign.ids.Commodities;
+import com.fs.starfarer.api.impl.campaign.ids.Stats;
+import com.fs.starfarer.api.impl.campaign.intel.PerseanLeagueMembership;
+import com.fs.starfarer.api.impl.campaign.intel.events.DiktatFuelBonusScript;
+import com.fs.starfarer.api.impl.campaign.intel.events.HegemonyHostileActivityFactor;
+import com.fs.starfarer.api.impl.campaign.intel.events.LuddicChurchHostileActivityFactor;
+import com.fs.starfarer.api.impl.campaign.intel.events.LuddicPathHostileActivityFactor;
+import com.fs.starfarer.api.impl.campaign.intel.events.PirateHostileActivityFactor;
+import com.fs.starfarer.api.impl.campaign.intel.events.SindrianDiktatHostileActivityFactor;
+import com.fs.starfarer.api.impl.campaign.intel.events.TriTachyonHostileActivityFactor;
 import com.fs.starfarer.api.campaign.comm.IntelInfoPlugin;
 import com.fs.starfarer.api.impl.campaign.intel.BaseIntelPlugin;
 import com.fs.starfarer.api.impl.campaign.intel.MessageIntel;
@@ -82,10 +94,13 @@ public final class Crises {
     public static JSONObject current() {
         try {
             // Still waiting to go back: saved as it was, not lost.
-            if (pending >= 0 && appliedTo == null) return new JSONObject().put("progress", pending);
+            JSONObject out = new JSONObject();
+            JSONObject flags = outcomes();
+            if (flags.length() > 0) out.put("flags", flags);
+            if (pending >= 0 && appliedTo == null) return out.put("progress", pending);
             HostileActivityEventIntel ha = HostileActivityEventIntel.get();
-            if (ha == null || ha.isEnded()) return null;
-            return new JSONObject().put("progress", ha.getProgress());
+            if (ha == null || ha.isEnded()) return out.length() == 0 ? null : out;
+            return out.put("progress", ha.getProgress());
         } catch (Exception e) {
             return null;
         }
@@ -105,14 +120,127 @@ public final class Crises {
                 if (!(i instanceof GenericRaidFGI)) continue;
                 GenericRaidFGI g = (GenericRaidFGI) i;
                 if (g.isEnded() || g.isEnding() || !g.isPlayerTargeted()) continue;
+                g.setListener(null); // or calling it off counts as our win over it (flags, rewards)
                 g.abort();
                 n++;
             }
             if (n > 0) done.add(n + " crisis operation" + (n == 1 ? "" : "s") + " against the host's colonies");
+            int k = clearOutcomes();
+            if (k > 0) done.add("the host's " + k + " crisis outcome" + (k == 1 ? "" : "s") + " (attacks beaten, deals made)");
         } catch (RuntimeException e) {
             log.warn("[MultiSector] couldn't take the host's colony crises out of this copy", e);
         }
         return done.isEmpty() ? "" : String.join(", ", done);
+    }
+
+    // ---------------------------------------------------------------- outcomes
+
+    /**
+     * What the game remembers of a player's crises once they're settled: attacks beaten, deals made or broken,
+     * inspections. All in the player's memory, which a fresh copy has from the host, so they're carried in the
+     * character file. Without them a beaten crisis comes back after a rejoin (the Diktat's attack, for one,
+     * only stops for good once {@code $defeatedDiktatAttack} is set).
+     */
+    private static final String[] OUTCOMES = {
+            SindrianDiktatHostileActivityFactor.DEFEATED_DIKTAT_ATTACK,
+            SindrianDiktatHostileActivityFactor.MADE_DIKTAT_DEAL,
+            SindrianDiktatHostileActivityFactor.BROKE_DIKTAT_DEAL,
+            HegemonyHostileActivityFactor.DEFEATED_HEGEMONY,
+            HegemonyHostileActivityFactor.INSPECTION_ATTEMPTS,
+            HegemonyHostileActivityFactor.INSPECTIONS_DEFEATED,
+            LuddicChurchHostileActivityFactor.DEFEATED_LUDDIC_CHURCH_EXPEDITION,
+            LuddicChurchHostileActivityFactor.MADE_IMMIGRATION_DEAL_WITH_LUDDIC_CHURCH,
+            LuddicChurchHostileActivityFactor.BROKE_LUDDIC_CHURCH_DEAL,
+            LuddicPathHostileActivityFactor.DEFEATED_PATHER_EXPEDITION,
+            PirateHostileActivityFactor.DEFEATED_LARGE_PIRATE_RAID,
+            TriTachyonHostileActivityFactor.COUNTER_RAIDED_TRITACH,
+            TriTachyonHostileActivityFactor.DEFEATED_MERC_ATTACK,
+            TriTachyonHostileActivityFactor.BRIBED_MERC_ATTACK,
+            PerseanLeagueMembership.DEFEATED_BLOCKADE,
+    };
+
+    private static JSONObject outcomes() throws Exception {
+        MemoryAPI m = Global.getSector().getPlayerMemoryWithoutUpdate();
+        JSONObject j = new JSONObject();
+        for (String k : OUTCOMES) {
+            if (!m.contains(k)) continue;
+            Object v = m.get(k);
+            if (v instanceof Boolean || v instanceof Number) j.put(k, v);
+        }
+        return j;
+    }
+
+    private static int clearOutcomes() {
+        MemoryAPI m = Global.getSector().getPlayerMemoryWithoutUpdate();
+        int n = 0;
+        for (String k : OUTCOMES) {
+            if (m.contains(k)) {
+                m.unset(k);
+                n++;
+            }
+        }
+        fuelBonus(false);
+        return n;
+    }
+
+    private static int restoreOutcomes(JSONObject flags) {
+        if (flags == null) return 0;
+        MemoryAPI m = Global.getSector().getPlayerMemoryWithoutUpdate();
+        int n = 0;
+        for (String k : OUTCOMES) {
+            Object v = flags.opt(k);
+            if (v instanceof Boolean) m.set(k, v);
+            else if (v instanceof Number) m.set(k, ((Number) v).intValue());
+            else continue;
+            n++;
+        }
+        // The Diktat's reward for beating its attack: a stat on the player, which the copy doesn't have.
+        if (flags.optBoolean(SindrianDiktatHostileActivityFactor.DEFEATED_DIKTAT_ATTACK, false)) fuelBonus(true);
+        return n;
+    }
+
+    private static void fuelBonus(boolean on) {
+        try {
+            com.fs.starfarer.api.combat.MutableStat st = Global.getSector().getPlayerStats().getDynamic()
+                    .getStat(Stats.getCommodityExportCreditsMultId(Commodities.FUEL));
+            if (on) {
+                st.modifyMult(DiktatFuelBonusScript.MOD_ID, 1f + DiktatFuelBonusScript.FUEL_EXPORT_BONUS,
+                        "Proven stable source (due to outcome of Diktat conflict)");
+            } else {
+                st.unmodify(DiktatFuelBonusScript.MOD_ID);
+            }
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't " + (on ? "put back" : "take out") + " the Diktat fuel export bonus", e);
+        }
+    }
+
+    // ---------------------------------------------------------------- an attack's strength
+
+    /** How much of an attack is left: its fleets' points against what it set out with, and when it's beaten. */
+    static String strength(GenericRaidFGI g) {
+        float spawned = g.getTotalFPSpawned();
+        if (spawned <= 0f || !g.isSpawnedFleets()) return "";
+        float left = 0f;
+        for (CampaignFleetAPI f : g.getFleets()) {
+            if (f != null && f.isAlive()) left += f.getFleetPoints();
+        }
+        return String.format(Locale.ROOT, "%.0f%% of its strength left (beaten below %.0f%%)",
+                100f * left / spawned, 100f * g.getGroupAbortsMissionFPFraction());
+    }
+
+    /** Our own crisis operation this fleet is part of, as "name: strength", or null. */
+    static String attackOf(CampaignFleetAPI f) {
+        try {
+            for (IntelInfoPlugin i : Global.getSector().getIntelManager().getIntel()) {
+                if (!(i instanceof GenericRaidFGI)) continue;
+                GenericRaidFGI g = (GenericRaidFGI) i;
+                if (!g.isPlayerTargeted() || !g.getFleets().contains(f)) continue;
+                return g.getBaseName() + ": " + strength(g);
+            }
+        } catch (RuntimeException e) {
+            // just a log line
+        }
+        return null;
     }
 
     /** Our own meter back from the character file (same world only). */
@@ -127,6 +255,9 @@ public final class Crises {
                 log.info("[MultiSector] the character file's crisis meter is from another world; ours starts at 0");
                 return;
             }
+            int flags = restoreOutcomes(c.optJSONObject("flags"));
+            if (flags > 0) log.info("[MultiSector] our colony crisis outcomes are back: " + c.optJSONObject("flags"));
+            if (!c.has("progress")) return;
             int want = Math.max(0, c.optInt("progress", 0));
             // Watched for a while: until our colonies are ours again there's no meter, and the game may start a new
             // one (at 0) after we've put ours into the copy's old one. Each one it starts gets ours.
@@ -322,7 +453,17 @@ public final class Crises {
             }
         }
         return (name == null || name.isEmpty() ? "a crisis operation" : name) + " against their colonies"
-                + (where.isEmpty() ? "" : " in " + where) + ": " + st + eta;
+                + (where.isEmpty() ? "" : " in " + where) + ": " + st + eta + left(g, st);
+    }
+
+    private static String left(GenericRaidFGI g, String st) {
+        if (st.startsWith("over") || st.equals("assembling")) return "";
+        try {
+            String k = strength(g);
+            return k.isEmpty() ? "" : ", " + k;
+        } catch (RuntimeException e) {
+            return "";
+        }
     }
 
     /** The factor adding the most to the meter now, by its own description. */

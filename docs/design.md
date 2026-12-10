@@ -1875,3 +1875,11 @@ Nice to have:
 12. **Network overlay** on a hotkey: ping, packet loss, messages per second, puppets and mirrored fleets.
 13. **Friends' abilities on their puppets:** emergency burn, sensor burst, go dark, transponder.
 14. **Friendly sparring** between players, with the joint battle on opposite sides (large).
+
+## 84. Colony crisis outcomes kept over a rejoin, and an attack's strength in the log (`Crises`), after 0.2.8
+
+Reported: Fable's colony (Uruk) beat the Sindrian Diktat's attack, but the crisis didn't end, and after a later join the Diktat attacked again.
+- **The game remembers a settled crisis in the player's memory:** `$defeatedDiktatAttack` (the Diktat never attacks again once set), the Diktat deal, the Hegemony's inspections, the Luddic Church expedition and deal, the Pather expedition, the large pirate raid, Tri-Tachyon's mercenaries, the League blockade. A fresh copy has the host's player memory, so a friend lost all of these on every rejoin, and got the host's instead.
+- **Now:** these are carried in the character file next to the meter (`crisis.flags`) and put back on a fresh copy (same world only), with the Diktat's fuel export bonus. The host's are taken out of a friend's copy first. Calling off the host's crisis operations on a friend's copy no longer counts as the friend beating them (their listener is detached first): before, that gave the friend the host's wins and rewards.
+- **Not yet known: why the attack wasn't beaten in that session.** On Fable's game it finished its raid and turned home, so its fleets there never lost two thirds of their strength (the game calls an attack off below 33% of the points it set out with; a fleet below 33% of its own drops out). The fight ran on Fable's or green's game. Now each crisis status line ends with "N% of its strength left (beaten below 33%)", and the owner's log says "our colony crisis: ...: N% left" whenever another player's battle with one of its fleets is written back. The next attack's logs will show where the losses went.
+- Logged: "our colony crisis outcomes are back: {...}" on a fresh copy; "the host's N crisis outcomes (attacks beaten, deals made)" in the list of the host's things taken out.
