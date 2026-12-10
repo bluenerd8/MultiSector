@@ -2,6 +2,9 @@ package multisector.sync;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.campaign.CampaignFleetAPI;
+import com.fs.starfarer.api.campaign.FactionProductionAPI;
+import com.fs.starfarer.api.util.Misc;
+import multisector.net.Session;
 import com.fs.starfarer.api.campaign.econ.CommodityOnMarketAPI;
 import com.fs.starfarer.api.campaign.econ.MarketAPI;
 import com.fs.starfarer.api.impl.campaign.intel.BaseMissionIntel;
@@ -271,6 +274,87 @@ final class MissionsKept {
         out.put("done", done());
         out.put("contracts", contracts());
         out.put("missions", missions());
+        out.put("production", production());
+    }
+
+    // ================================================================ custom production
+
+    /**
+     * Our custom production queue: what's ordered, where it's delivered, and the value carried to next month.
+     * Only what's ordered, not how far along: the game builds a month's worth at the month's end.
+     */
+    private static JSONObject production() throws Exception {
+        fixGatheringPoint();
+        FactionProductionAPI prod = Global.getSector().getPlayerFaction().getProduction();
+        JSONArray items = new JSONArray();
+        for (FactionProductionAPI.ItemInProductionAPI it : prod.getCurrent()) {
+            if (it == null || it.getType() == null || it.getSpecId() == null) continue;
+            items.put(new JSONObject().put("t", it.getType().name()).put("s", it.getSpecId()).put("q", it.getQuantity()));
+        }
+        JSONObject j = new JSONObject().put("items", items).put("accrued", prod.getAccruedProduction());
+        MarketAPI at = prod.getGatheringPoint();
+        if (at != null) j.put("at", at.getId());
+        return j;
+    }
+
+    /** A market custom production can be delivered to here: it has a storage the game can put things in. */
+    private static boolean deliverable(MarketAPI m) {
+        return m != null && m.isInEconomy() && Misc.getStorageCargo(m) != null;
+    }
+
+    /**
+     * The game delivers custom production into the gathering point's storage, and builds nothing (silently) if there
+     * is none. On a friend's copy it's still the host's choice, usually the host's colony, which has no storage
+     * here: so it's moved to our largest colony. Returns true if it was moved.
+     */
+    static boolean fixGatheringPoint() {
+        try {
+            FactionProductionAPI prod = Global.getSector().getPlayerFaction().getProduction();
+            MarketAPI at = prod.getGatheringPoint();
+            if (deliverable(at)) return false;
+            MarketAPI best = null;
+            for (MarketAPI m : Misc.getPlayerMarkets(false)) {
+                if (deliverable(m) && (best == null || m.getSize() > best.getSize())) best = m;
+            }
+            if (best == null) return false; // no colony of ours: no production capacity either
+            prod.setGatheringPoint(best);
+            log.info("[MultiSector] custom production now delivered to " + best.getName()
+                    + (at == null ? "" : " (" + at.getName() + " has no storage of ours here)"));
+            if (!prod.getCurrent().isEmpty() && Session.get() != null) {
+                Session.get().notice("Custom production is now delivered to " + best.getName()
+                        + (at == null ? "." : ": " + at.getName() + " isn't yours here."));
+            }
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't check the custom production gathering point", e);
+            return false;
+        }
+    }
+
+    /** Puts our kept production queue back, if this copy has none. Returns how many orders. */
+    private static int applyProduction(JSONObject p) {
+        if (p == null) return 0;
+        FactionProductionAPI prod = Global.getSector().getPlayerFaction().getProduction();
+        if (!prod.getCurrent().isEmpty()) return 0; // ours already (or the game's): don't double it
+        int n = 0;
+        JSONArray items = p.optJSONArray("items");
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            try {
+                FactionProductionAPI.ProductionItemType t = FactionProductionAPI.ProductionItemType.valueOf(it.optString("t"));
+                int q = Math.max(1, it.optInt("q", 1));
+                if (prod.addItem(t, it.optString("s"), q)) n++;
+                else log.warn("[MultiSector] couldn't order " + it + " again (blueprint or spec missing here)");
+            } catch (RuntimeException e) {
+                log.warn("[MultiSector] couldn't order " + it + " again", e);
+            }
+        }
+        prod.setAccruedProduction(Math.max(0, p.optInt("accrued", 0)));
+        MarketAPI at = Global.getSector().getEconomy().getMarket(p.optString("at", ""));
+        if (deliverable(at)) prod.setGatheringPoint(at);
+        fixGatheringPoint();
+        return n;
     }
 
     private static JSONObject done() throws Exception {
@@ -432,6 +516,12 @@ final class MissionsKept {
                 log.warn("[MultiSector] couldn't bring back production contract " + c, e);
             }
         }
+        int orders = 0;
+        try {
+            orders = applyProduction(d.optJSONObject("production"));
+        } catch (RuntimeException e) {
+            log.warn("[MultiSector] couldn't put back custom production orders", e);
+        }
         int missions = 0;
         JSONArray ms = d.optJSONArray("missions");
         for (int i = 0; ms != null && i < ms.length(); i++) {
@@ -448,11 +538,13 @@ final class MissionsKept {
             }
         }
         log.info("[MultiSector] missions kept: " + flags + " finished-mission records, " + people + " contacts' counts, "
-                + contracts + " production contract" + (contracts == 1 ? "" : "s") + ", " + missions + " deliveries and bounties");
+                + contracts + " production contract" + (contracts == 1 ? "" : "s") + ", " + missions + " deliveries and bounties, "
+                + orders + " custom production order" + (orders == 1 ? "" : "s"));
         List<String> parts = new ArrayList<String>();
         if (flags > 0 || people > 0) parts.add("finished missions remembered");
         if (contracts > 0) parts.add(contracts + " production contract" + (contracts == 1 ? "" : "s"));
         if (missions > 0) parts.add(missions + (missions == 1 ? " delivery or bounty" : " deliveries and bounties"));
+        if (orders > 0) parts.add(orders + " custom production order" + (orders == 1 ? "" : "s"));
         return String.join(", ", parts);
     }
 
