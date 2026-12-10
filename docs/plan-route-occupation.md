@@ -66,7 +66,7 @@ Part of design section 77 ("One set of fleets for everyone").
    - **Who runs a quest:** accepting a big story quest asks the host; it notes the runner ("green is running At the Gates"). Others see progress but can't start it. Fixes two players running the same quest.
    - **Stage actions** (fleets spawned, stage rewards) run only on the runner's game; everyone else only takes the flags. Fixes them happening more than once (section 66's known limit).
    - **Finishing and the world's outcome:** as now (`WorldStory`, host's markers, first finish wins, rewards claimable).
-   - **Quest fleets** are the runner's own fleets (the "fleets aimed at one player" exception of decision 2), published as mission targets are.
+   - **Quest fleets** are the runner's own fleets (the "fleets aimed at one player" exception of decision 2), published as mission targets are. They aren't routes (no quest calls `addRoute`; they spawn by triggers) and stay real once spawned, however far the runner goes, until the quest ends and the runner has been over 3 ly away for 30 days (`MissionFleetAutoDespawn`). So the runner must publish them **wherever they are**, not only in the system the runner is in and owns (today's `MissionTargets` gap), and the runner's game must not hide them where someone else owns the system.
    - **To decide:** a runner who leaves mid-quest: they resume when back, or the host frees the quest after a while.
    - **Not shared:** small quests (bar events, contacts' missions) stay each player's own.
    - Independent of the route work; small.
