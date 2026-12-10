@@ -400,6 +400,9 @@ public final class WorldBound {
         JSONArray cs = d.optJSONArray("contracts");
         if (d.has("contracts") && cs == null) throw new IllegalArgumentException("contracts isn't a list");
         for (int i = 0; cs != null && i < cs.length(); i++) cs.getJSONObject(i);
+        JSONArray ms = d.optJSONArray("missions");
+        if (d.has("missions") && ms == null) throw new IllegalArgumentException("missions isn't a list");
+        for (int i = 0; ms != null && i < ms.length(); i++) ms.getJSONObject(i);
         JSONObject st = d.optJSONObject("storage");
         if (d.has("storage") && st == null) throw new IllegalArgumentException("storage isn't an object");
         Iterator<?> it = st == null ? null : st.keys();

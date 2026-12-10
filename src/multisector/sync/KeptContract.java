@@ -42,8 +42,7 @@ public final class KeptContract extends BaseIntelPlugin implements EconomyTickLi
     private final int monthly;
     private int months;
     private boolean paying;
-    private float daysLeft; // to start producing, as of asOf (waiting only)
-    private long asOf;
+    private final double by; // deadline to start producing, in days since the epoch (waiting only)
     private final String contact;
 
     KeptContract(JSONObject j) {
@@ -53,8 +52,7 @@ public final class KeptContract extends BaseIntelPlugin implements EconomyTickLi
         monthly = j.optInt("monthly");
         months = j.optInt("months");
         paying = "PAYING".equals(j.optString("stage"));
-        daysLeft = (float) j.optDouble("daysLeft", 0);
-        asOf = Global.getSector().getClock().getTimestamp();
+        by = MissionsKept.deadline(j, 0);
         contact = j.optString("contact", "");
     }
 
@@ -78,12 +76,12 @@ public final class KeptContract extends BaseIntelPlugin implements EconomyTickLi
         JSONObject j = new JSONObject().put("uid", uid).put("commodity", commodity).put("needed", needed)
                 .put("monthly", monthly).put("months", months).put("stage", paying ? "PAYING" : "WAITING")
                 .put("contact", contact).put("kept", true);
-        if (!paying) j.put("daysLeft", Math.round(daysToStart() * 10) / 10.0);
+        if (!paying) j.put("by", by);
         return j;
     }
 
     private float daysToStart() {
-        return daysLeft - Global.getSector().getClock().getElapsedDaysSince(asOf);
+        return (float) (by - MissionsKept.today());
     }
 
     private CommoditySpecAPI spec() {

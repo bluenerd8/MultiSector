@@ -115,6 +115,8 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend with a production contract (a contact's "produce X units of Y" job) leaves and rejoins: it's back in their intel (Missions), with the same monthly pay and months left. Their log has "missions kept: ... 1 production contract".
 - [ ] At the next month's end, its pay is in their monthly report under the colonies.
 - [ ] A friend finishes a contact's mission, leaves and rejoins: that contact still offers follow-up work as before, and a one-time mission they finished isn't offered again.
+- [ ] A friend with a delivery (bar delivery, procurement or smuggling run) leaves and rejoins: it's back in Missions. Opening the destination's market with the goods pays the reward and takes the goods.
+- [ ] A friend with a contact's bounty leaves and rejoins: the target fleet is back where it was, with the same ships. Beating it pays the reward. Log: "kept bounty ...: its target fleet is back".
 - [ ] A friend with a mission in progress opens the Esc menu: a chat line names it and says it won't be kept if they leave.
 
 ## After the session
