@@ -74,6 +74,8 @@ final class MenuLock {
                 SessionGuard.exportCharacter("Esc menu"); // Exit doesn't save: our character is kept anyway
                 Session.get().notice("Saving and loading are the host's: F5 asks the host to save the world. "
                         + "Exit leaves without saving; your character is kept.");
+                String missions = MissionsKept.leaveWarning();
+                if (!missions.isEmpty()) Session.get().notice(missions);
             }
         } catch (Throwable t) {
             if (!warnedMissing) {

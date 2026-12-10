@@ -1753,6 +1753,21 @@ The first step of the route plan ([plan-route-occupation.md](plan-route-occupati
 
 **Not tested in a game yet.** To verify: that the game doesn't advance routes in menus itself (then menu time would count twice; the census's route positions before and after a menu will show it).
 
+## 83. Finished missions and production contracts kept over a rejoin (`MissionsKept`, `KeptContract`), after 0.2.8
+
+Reported: a friend's colony supply contract (the game's commodity production contract: produce an amount of one commodity, then paid monthly for 5 years) was gone after they rejoined. A friend's missions live only in their copy; the next copy doesn't have them, and `HostLeftovers` takes every production contract off the economy on a fresh copy (the host's mustn't pay friends).
+
+Both travel in the friend's world-bound record (section 36), next to contacts and blueprints:
+- **"done": what they've finished.** The game remembers it as numbers and flags, so that's what's kept, by the highest value seen:
+  - sector memory: `$<mission>_missionCompleted` (one-time missions) and `$<bounty>_numCompleted` (how many of a bounty type), story flags left to `StoryFlags`;
+  - each contact's memory: the same `_numCompleted` counts;
+  - each contact's mission list (`BaseMissionHub.creators`, read through a var handle): completed and failed per mission type.
+
+  On a fresh copy they're set back (only ever raised), after the contacts come back; the list is filled from the specs first (`updateMissionCreatorsFromSpecs`). A contact who isn't in this copy keeps theirs in the record for later. So one-time missions aren't offered again and contacts carry on where they were.
+- **"contracts": production contracts.** The friend's own (still listening to the economy, so not the host's) in waiting or paying, with commodity, amount, monthly pay, months left, days left to start (waiting), and the contact's name. On a fresh copy each becomes a `KeptContract`: an intel entry (Missions, Accepted) that pays the same each month in the colonies' part of the report, counts the months down at every month's end as the game's does, starts paying once a colony produces the amount, and ends (complete, or ran out of time) with a chat line. The game's own mission object can't be rebuilt (it holds the copy's exact objects), so this stands in with the same terms.
+- **Other missions in progress aren't kept.** The Esc menu on a friend's copy now also says which of theirs would be lost by leaving (missions taken since their record went in). A crash loses them too.
+- Logged: "missions kept: N finished-mission records, M contacts' counts, K production contracts".
+
 ## Still to do (roadmap)
 
 Kept here so they aren't lost between test rounds:

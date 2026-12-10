@@ -327,6 +327,13 @@ public final class WorldBound {
                 carried.remove("storage");
             }
             markStorageOurs(); // our record was applied here before: the storage in this copy is ours
+            try {
+                // Finished missions: this copy has ours; the host's record may hold some of a contact not here.
+                String text = entry == null ? "" : entry.optString("d", "");
+                if (!text.isEmpty() && sum(text).equals(entry.optString("sum"))) MissionsKept.continuing(new JSONObject(text));
+            } catch (Exception e) {
+                log.warn("[MultiSector] couldn't read the finished missions in our record", e);
+            }
             log.info("[MultiSector] continuing this copy's own contacts and blueprints (" + seq + ")");
             return;
         }
@@ -349,6 +356,7 @@ public final class WorldBound {
             return;
         }
         boolean tookStorage = !storageIsOurs();
+        MissionsKept.beforeApply();
         String result = apply(d);
         seq = stored;
         keepLocal();
@@ -388,6 +396,10 @@ public final class WorldBound {
             JSONArray a = bp.getJSONArray(key);
             for (int i = 0; i < a.length(); i++) a.getString(i);
         }
+        if (d.has("done") && d.optJSONObject("done") == null) throw new IllegalArgumentException("done isn't an object");
+        JSONArray cs = d.optJSONArray("contracts");
+        if (d.has("contracts") && cs == null) throw new IllegalArgumentException("contracts isn't a list");
+        for (int i = 0; cs != null && i < cs.length(); i++) cs.getJSONObject(i);
         JSONObject st = d.optJSONObject("storage");
         if (d.has("storage") && st == null) throw new IllegalArgumentException("storage isn't an object");
         Iterator<?> it = st == null ? null : st.keys();
@@ -473,6 +485,8 @@ public final class WorldBound {
         String r = contacts + " contact" + (contacts == 1 ? "" : "s") + ", " + learned + " blueprint"
                 + (learned == 1 ? "" : "s") + " added";
         if (n != null) r += ", " + storageNote(n);
+        String missions = MissionsKept.apply(d);
+        if (!missions.isEmpty()) r += ", " + missions;
         if (ended > 0) r += " (the host's " + ended + " ended on your copy)";
         if (keptContacts.length() + keptBp.length() + keptSt.length() > 0) r += "; some kept for later (missing here)";
         return r;
@@ -724,7 +738,9 @@ public final class WorldBound {
             for (int i = 0; extra != null && i < extra.length(); i++) ids.add(extra.optString(i));
             bp.put(key, new JSONArray(ids));
         }
-        return new JSONObject().put("contacts", contacts).put("bp", bp);
+        JSONObject out = new JSONObject().put("contacts", contacts).put("bp", bp);
+        MissionsKept.record(out); // finished missions and production contracts
+        return out;
     }
 
     /** Each storage's contents now, plus what we're carrying for ports or items that aren't here. Sorted. */
