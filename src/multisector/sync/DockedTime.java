@@ -175,8 +175,13 @@ public final class DockedTime implements EconomyTickListener {
             last.add(Calendar.MONTH, -1);
             JSONObject st = state();
             float docked = (float) st.optDouble("days", 0);
-            // The days past this month's start are this month's; the rest is done with.
-            save(new JSONObject().put("days", st.optDouble("next", 0)).put("next", 0));
+            // The days past this month's start are this month's, up to its length; a jump longer than that (a long
+            // battle while others fast-forward) spills on into the months after, one month's end at a time.
+            GregorianCalendar cur = (GregorianCalendar) c.getCal().clone();
+            cur.setTimeInMillis(c.getTimestamp());
+            float next = (float) st.optDouble("next", 0);
+            float mine = Math.min(next, cur.getActualMaximum(Calendar.DAY_OF_MONTH));
+            save(new JSONObject().put("days", mine).put("next", next - mine));
             log.info(String.format(Locale.ROOT, "[MultiSector] month's end: %.1f days paused last month", docked));
             if (docked < 0.05f) return;
             float monthDays = last.getActualMaximum(Calendar.DAY_OF_MONTH);

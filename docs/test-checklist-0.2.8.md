@@ -127,6 +127,8 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend with a mission in progress opens the Esc menu: a chat line names it and says it won't be kept if they leave.
 
 ## Paused time doesn't race ahead (next build, not released)
+- [ ] **Long battles split their paused days by month.** After a host battle that skips more than a month, the "month's end" lines never say more days paused than the month has (0.2.8 logged "Paused 59 of 31 days" and "88 of 31").
+- [ ] **A guarded place's losses aren't re-announced.** "fleets lost at <place>: ..., told everyone" only after a real fight there, not the same numbers again every half-minute (0.2.8 repeated "Nexus: 2.6 (was 2.1)" three times in two minutes).
 - [ ] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual.
 - [ ] **A system waits while everyone in it fights (alone counts).** Alone in a system with a crisis attack or other fleets coming in, fight one fleet: after the battle the log's catch-up line ends "N in or bound for <system> waited with us", and the next fleets are where they were before the battle. With another player in the same system, nothing is held.
   - Spending a while in a menu or docked (no battle) holds nothing: that catch-up line has no "waited with us".

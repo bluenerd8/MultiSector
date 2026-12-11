@@ -50,6 +50,8 @@ public final class SourceFleets {
     private static long nextScan;
     /** Per source entity id: {count, at (game time, ms)} as everyone last heard it. */
     private static final Map<String, double[]> heard = new HashMap<String, double[]>();
+    /** Our own count per place when we last looked: only a rise from that is new losses of ours. */
+    private static final Map<String, Float> lastLocal = new HashMap<String, Float>();
 
     private static boolean noAccess;
     private static MethodHandle getDestroyed, setDestroyed, getFleets, getMin, getMax, getRespawn, getThreshold;
@@ -64,6 +66,7 @@ public final class SourceFleets {
     public static void forget() {
         RouteCensus.forget();
         heard.clear();
+        lastLocal.clear();
         nextScan = 0;
     }
 
@@ -79,7 +82,14 @@ public final class SourceFleets {
             try {
                 float local = (Float) getDestroyed.invoke(m);
                 float known = expected(id, m, at);
-                if (local > known + 0.5f) {
+                Float prev = lastLocal.get(id);
+                lastLocal.put(id, local);
+                if (local > known + 0.5f && prev != null && local <= prev + 0.01f) {
+                    // Nothing new lost here: our count just didn't wear off (the game only does that near the
+                    // place). Telling everyone again would put their counts back up each time; wear ours off instead.
+                    setDestroyed.invoke(m, known);
+                    lastLocal.put(id, known);
+                } else if (local > known + 0.5f) {
                     heard.put(id, new double[]{local, at});
                     s.sendWorldEvent(new JSONObject().put("e", "world").put("w", W).put("id", id)
                             .put("n", local).put("at", at).toString());
@@ -87,6 +97,7 @@ public final class SourceFleets {
                             m.getSource().getName(), local, known));
                 } else if (local < known - 0.01f) {
                     setDestroyed.invoke(m, known); // someone else's losses here, worn off as ours would be
+                    lastLocal.put(id, known);
                 }
             } catch (Throwable t) {
                 broken(t);
@@ -110,6 +121,7 @@ public final class SourceFleets {
                 float local = (Float) getDestroyed.invoke(m);
                 if (local < want - 0.01f) {
                     setDestroyed.invoke(m, want);
+                    lastLocal.put(id, want);
                     log.info(String.format(Locale.ROOT, "[MultiSector] fleets lost at %s on another game: %.1f here now (was %.1f)",
                             m.getSource().getName(), want, local));
                 }
