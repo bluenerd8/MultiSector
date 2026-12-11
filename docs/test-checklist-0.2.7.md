@@ -9,6 +9,11 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - Fixed since, to retest in 0.2.5 to 0.2.7 (see **Retest** below): the fleet resuming its course in menus, and no notice for a base destroyed by someone else.
 - Still needed: the **friends' logs** (census, crises, "fleets lost at", "hidden fleets removed", bounty notices, Aizawa missiles), and the exact wording of the "not restored" message from Restore character.
 
+## Results 0.2.8 (host log, 10-11 Dec)
+- Ticked below: crisis meter kept over a rejoin, comm directory duplicates gone (host side), ledger lines, first join check, fleets lost at Nexus, Fable's crisis chat lines, route catch-up after host battles.
+- **Not seen yet:** a real join check (nobody left and rejoined with a record to compare), battle orders (nobody joined the host's battles), factions list and fleet names (friends' games only), anything on a friend's game.
+- **Worth knowing:** while the host fought, the shared date ran about 0.22 days a second, twice normal speed: friends were fast-forwarding. One 5-minute host battle was 76 days of world time.
+
 ## Retest (fixed in 0.2.5 to 0.2.7)
 - [ ] In a menu (cargo, refit, Esc, F8), your fleet keeps flying only what you last told it. Plot a course, click somewhere else to steer off it, open a menu: the fleet must **not** turn back onto the course. With the course still being followed, it keeps flying it.
 - [ ] A Pirate or Pather base destroyed by one player: **everyone** gets a chat line "X destroyed <base>. Its bounty went to them.", including whoever fought alongside them.
@@ -22,21 +27,21 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - [x] **Colony crises for a friend:** the host's log showed Fable's meter arriving all session (1 → 293/600). Those updates are only in F6; the first chat line was at 300, so nobody saw one.
 - [x] Fable's pirate raid reached the host (log at 300/600: "passed the minor event mark", "Pirate Raid against their colonies in Uruk: assembling"), but only as a bottom-left chat line, which went unseen.
 - [ ] **Crisis in the intel screen (0.2.7_2):** each player whose meter is known gets an entry "<player>'s colony crises" under Players and Colonies, showing the meter and latest news. Crisis news pops up on the right as an update to it (click it to open). It also comes each time a meter passes another 100 points.
-- [ ] **Crisis meter kept over leave/join (next build):** still reset in 0.2.7_2 (host saw Fable at 18/600 after the join). Now the saved meter goes into every meter the game starts in the first 10 minutes after a join. **Fable's log** says which case it is: "our colony crisis meter is back: N of 600", "the game started a new colony crisis meter", or "the character file has no colony crisis meter" / "...from another world" (then the meter was never saved: tell me). A crisis operation under way when they left is still lost.
+- [x] **Crisis meter kept over leave/join (next build):** still reset in 0.2.7_2 (host saw Fable at 18/600 after the join). Now the saved meter goes into every meter the game starts in the first 10 minutes after a join. **Fable's log** says which case it is: "our colony crisis meter is back: N of 600", "the game started a new colony crisis meter", or "the character file has no colony crisis meter" / "...from another world" (then the meter was never saved: tell me). A crisis operation under way when they left is still lost. **Seen (0.2.8, host log):** Fable left 0.2.7_3 at 478/600 and came back on 0.2.8 at 478/600 (0.2.7_2 had reset it to 18).
 - [ ] **No pink fleets of your own on your game (0.2.7_2):** a friend's copy kept the host's routes for their colonies in their colour's faction (patrols, convoy, scavenger, mercenary scout), so pink "Sol Liberati" fleets kept spawning for them. Now their game removes those; their log says "our colour's faction (...) isn't anyone here: N routes and N fleets of it gone". Their colonies' own patrols come in their own colours instead.
 - [ ] **Colony reports not repeated on join (0.2.7_2):** a report or event at your colony you've already seen (e.g. "a minor report is flagged for your attention") doesn't come back after leaving and joining. The colony's flags go with it; the owner's log says "<colony>: N flags as we left them". Tell me the exact wording if a dialogue still repeats.
 - [x] Comm directory mostly kept in 0.2.7_2, but an officer for hire kept duplicating (host saw Sol Liberati's list grow 1 → 6).
-- [ ] **No duplicate officers for hire (next build):** officers and admins for hire aren't copied any more (each game makes its own), and stray copies are removed from colony comm directories ("... N gone").
+- [x] **No duplicate officers for hire (next build):** officers and admins for hire aren't copied any more (each game makes its own), and stray copies are removed from colony comm directories ("... N gone"). **Seen (0.2.8, host log):** the host's copy of Sol Liberati: "0 added, 7 gone, 3 in all" (the old duplicates removed, none added); Dazog's Fist the same. The officers' side on a friend's game still to see.
 - [ ] **Every player's faction in the Factions list (next build):** every player who joins gets their own faction (colonies or not), kept while they're away. Intel → Factions shows each other player's faction under the name and flag they chose, with MultiSector's own description; never your own. 0.2.7_2 only gave one to players with colonies, so Fable saw nobody's. Host log: "<player>'s faction on other games is multisector_captain_N".
 - [ ] **(0.2.7_2):** Intel → Factions lists each other player's faction under the name and flag they gave it, and not the empty "Player Colonies N" ones. A player's own entry under Players names their faction and crisis meter.
 
 ## Join check: the host verifies each friend's progress (next build)
 Only the host's log is needed. The host checks what it already gets from each friend's game (their character file, colony reports, contacts and blueprints), so nothing extra is sent.
-- [ ] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" when something new arrives from their game.
+- [x] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" when something new arrives from their game. **Seen (0.2.8, host log):** lines for green and Fable all session.
 - [ ] A friend leaves and joins again: about a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and at five minutes "join check 2" (crisis meter, faction and their colonies).
 - [ ] If anything came back different (character, level, ships, officers and their levels, story points, credits, AI cores, special items, blueprints, contacts, faction standing, where the fleet is, crisis meter, faction name, a colony's size, buildings, queue, storage, stored ships, stockpile, comm directory, admin, AI cores and items in buildings, free port, hazard pay), the host gets a chat line "Join check: <player>'s game isn't as they left it: ...". Write down what it said: each one is a bug to fix.
 - [ ] "nothing new from their game yet for: colonies" (or contacts and blueprints) means their game hadn't reported those yet at that check: note it if it shows at check 2.
-- [ ] The very first join on the new build says "nothing kept from before to compare (first time)": that's expected.
+- [x] The very first join on the new build says "nothing kept from before to compare (first time)": that's expected. **Seen (0.2.8, host log):** for green and Fable, at check 1 and check 2.
 
 ## 1. Basics (everyone, the whole session)
 - [good probably] Nobody gets "the host ended the session" while the host is still playing.
@@ -52,7 +57,7 @@ Needs a friend with a colony in a system.
 ## 3. No armadas in cleared systems (0.2.3)
 Needs a Remnant station system (or another place guarded by fleets around a station).
 - [good i believe] Two players fly in together. Whoever arrived first fights and destroys several of the station's fleets.
-- [ ] The other player's log: "fleets lost at ... on another game".
+- [x] The other player's log: "fleets lost at ... on another game". **Seen (0.2.8, host log):** "fleets lost at Nexus on another game: 3.0 here now".
 - [good i believe] The first player leaves the system. The one who stayed should **not** be surrounded by a fresh full set of fleets.
 - [ ] The stayer's log: "N of our hidden fleets removed before showing ours".
 - [ ] For comparison: does the same happen at a **pirate base**? That one isn't fixed yet, so just note what you see.
@@ -60,7 +65,7 @@ Needs a Remnant station system (or another place guarded by fleets around a stat
 ## 4. Colony crises (0.2.3)
 Needs a player with colonies whose crisis meter is filling (the "Colony crises" intel).
 - [ ] F6 shows that player's line "Colony crises: crisis meter N/600 ..." for the others (it can take a minute).
-- [ ] When their meter passes the halfway mark, or a crisis operation starts, moves or ends, the others get a chat line in that player's colour.
+- [x] When their meter passes the halfway mark, or a crisis operation starts, moves or ends, the others get a chat line in that player's colour. **Seen (0.2.8, host log):** Fable's "passed the minor event mark (308/600)", the meter's reset and each stage of the Diktat attack.
 - [ ] A friend who joins on a fresh copy: their crisis meter is **their own**, not the host's. Note: it starts at 0 once for character files from before 0.2.3.
 
 ## 5. The census (0.2.4)
@@ -107,7 +112,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] Hover over another player's fleet: it reads "<their name>'s fleet", without your own faction's name in front (it used to say e.g. "Lmsonia green's fleet" once the host had named their faction).
 
 ## Routes keep up after battles and menus (next build)
-- [ ] The host fights a battle of a few minutes. Afterwards the host's log has "the date jumped N days: M routes moved on by it".
+- [x] The host fights a battle of a few minutes. Afterwards the host's log has "the date jumped N days: M routes moved on by it". **Seen (0.2.8, host log):** after each of the host's battles; 2:16, 4:46 and 5:27 of fighting moved the world on 29, 66 and 76 days.
 - [ ] A friend spends a while in a market or the refit screen: the same line in their log, with small jumps.
 - [ ] Nothing odd after a long battle: no burst of fleets appearing around you, no fleet jumping across the map.
 
