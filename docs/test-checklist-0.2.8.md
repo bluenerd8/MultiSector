@@ -1,4 +1,4 @@
-# MultiSector 0.2.7: test session checklist
+# MultiSector 0.2.8: test session checklist
 
 Everyone on **0.2.7** or newer (hot updates are 0.2.7_1, 0.2.7_2 ...) (check the version in the launcher). After the session, everyone sends their logs the usual way. Note who was host, and roughly when anything odd happened. The log lines below are in `starsector.log`; search for the text in quotes.
 
@@ -27,15 +27,15 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - [x] **Colony crises for a friend:** the host's log showed Fable's meter arriving all session (1 → 293/600). Those updates are only in F6; the first chat line was at 300, so nobody saw one.
 - [x] Fable's pirate raid reached the host (log at 300/600: "passed the minor event mark", "Pirate Raid against their colonies in Uruk: assembling"), but only as a bottom-left chat line, which went unseen.
 - [ ] **Crisis in the intel screen (0.2.7_2):** each player whose meter is known gets an entry "<player>'s colony crises" under Players and Colonies, showing the meter and latest news. Crisis news pops up on the right as an update to it (click it to open). It also comes each time a meter passes another 100 points.
-- [x] **Crisis meter kept over leave/join (next build):** still reset in 0.2.7_2 (host saw Fable at 18/600 after the join). Now the saved meter goes into every meter the game starts in the first 10 minutes after a join. **Fable's log** says which case it is: "our colony crisis meter is back: N of 600", "the game started a new colony crisis meter", or "the character file has no colony crisis meter" / "...from another world" (then the meter was never saved: tell me). A crisis operation under way when they left is still lost. **Seen (0.2.8, host log):** Fable left 0.2.7_3 at 478/600 and came back on 0.2.8 at 478/600 (0.2.7_2 had reset it to 18).
+- [x] **Crisis meter kept over leave/join (0.2.8):** still reset in 0.2.7_2 (host saw Fable at 18/600 after the join). Now the saved meter goes into every meter the game starts in the first 10 minutes after a join. **Fable's log** says which case it is: "our colony crisis meter is back: N of 600", "the game started a new colony crisis meter", or "the character file has no colony crisis meter" / "...from another world" (then the meter was never saved: tell me). A crisis operation under way when they left is still lost. **Seen (0.2.8, host log):** Fable left 0.2.7_3 at 478/600 and came back on 0.2.8 at 478/600 (0.2.7_2 had reset it to 18).
 - [ ] **No pink fleets of your own on your game (0.2.7_2):** a friend's copy kept the host's routes for their colonies in their colour's faction (patrols, convoy, scavenger, mercenary scout), so pink "Sol Liberati" fleets kept spawning for them. Now their game removes those; their log says "our colour's faction (...) isn't anyone here: N routes and N fleets of it gone". Their colonies' own patrols come in their own colours instead.
 - [ ] **Colony reports not repeated on join (0.2.7_2):** a report or event at your colony you've already seen (e.g. "a minor report is flagged for your attention") doesn't come back after leaving and joining. The colony's flags go with it; the owner's log says "<colony>: N flags as we left them". Tell me the exact wording if a dialogue still repeats.
 - [x] Comm directory mostly kept in 0.2.7_2, but an officer for hire kept duplicating (host saw Sol Liberati's list grow 1 → 6).
-- [x] **No duplicate officers for hire (next build):** officers and admins for hire aren't copied any more (each game makes its own), and stray copies are removed from colony comm directories ("... N gone"). **Seen (0.2.8, host log):** the host's copy of Sol Liberati: "0 added, 7 gone, 3 in all" (the old duplicates removed, none added); Dazog's Fist the same. The officers' side on a friend's game still to see.
-- [ ] **Every player's faction in the Factions list (next build):** every player who joins gets their own faction (colonies or not), kept while they're away. Intel → Factions shows each other player's faction under the name and flag they chose, with MultiSector's own description; never your own. 0.2.7_2 only gave one to players with colonies, so Fable saw nobody's. Host log: "<player>'s faction on other games is multisector_captain_N".
+- [x] **No duplicate officers for hire (0.2.8):** officers and admins for hire aren't copied any more (each game makes its own), and stray copies are removed from colony comm directories ("... N gone"). **Seen (0.2.8, host log):** the host's copy of Sol Liberati: "0 added, 7 gone, 3 in all" (the old duplicates removed, none added); Dazog's Fist the same. The officers' side on a friend's game still to see.
+- [x] **Every player's faction in the Factions list (0.2.8):** every player who joins gets their own faction (colonies or not), kept while they're away. Intel → Factions shows each other player's faction under the name and flag they chose, with MultiSector's own description; never your own. 0.2.7_2 only gave one to players with colonies, so Fable saw nobody's. Host log: "<player>'s faction on other games is multisector_captain_N". **Seen (0.2.8):** the host saw a player's faction listed. One of its people even offered the host a mission: harmless (it runs on the host's game like any NPC mission), but note who offered it and where if it happens again.
 - [ ] **(0.2.7_2):** Intel → Factions lists each other player's faction under the name and flag they gave it, and not the empty "Player Colonies N" ones. A player's own entry under Players names their faction and crisis meter.
 
-## Join check: the host verifies each friend's progress (next build)
+## Join check: the host verifies each friend's progress (0.2.8)
 Only the host's log is needed. The host checks what it already gets from each friend's game (their character file, colony reports, contacts and blueprints), so nothing extra is sent.
 - [x] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" when something new arrives from their game. **Seen (0.2.8, host log):** lines for green and Fable all session.
 - [ ] A friend leaves and joins again: about a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and at five minutes "join check 2" (crisis meter, faction and their colonies).
@@ -108,19 +108,15 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] (0.2.8) No wobbling: a joiner's ship on an order doesn't keep turning towards a capture point and back. The leader's log may show "the ally AI moved <ship> to ...; put straight back on <name>'s ...", at most every 10 s per ship.
 - [ ] If a ship still wanders off: the leader's log has "the ally AI moved <ship> to ..." and the joiner's has "the game here moved ship #N to ...". Send both.
 
-## Other players' fleet names (next build)
+## Other players' fleet names (0.2.8)
 - [ ] Hover over another player's fleet: it reads "<their name>'s fleet", without your own faction's name in front (it used to say e.g. "Lmsonia green's fleet" once the host had named their faction).
 
-## Routes keep up after battles and menus (next build)
+## Routes keep up after battles and menus (0.2.8)
 - [x] The host fights a battle of a few minutes. Afterwards the host's log has "the date jumped N days: M routes moved on by it". **Seen (0.2.8, host log):** after each of the host's battles; 2:16, 4:46 and 5:27 of fighting moved the world on 29, 66 and 76 days.
 - [ ] A friend spends a while in a market or the refit screen: the same line in their log, with small jumps.
 - [ ] Nothing odd after a long battle: no burst of fleets appearing around you, no fleet jumping across the map.
 
-## Missions kept over a rejoin (next build)
-- [ ] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual.
-- [ ] **A lone player's system waits during their battles.** Alone in a system with a crisis attack or other fleets coming in, fight one fleet: after the battle the log's catch-up line ends "N in or bound for <system> waited with us", and the next fleets are where they were before the battle. With another player in the same system, nothing is held.
-  - Spending a while in a menu or docked (no battle) holds nothing: that catch-up line has no "waited with us".
-- [ ] **A system where everyone is fighting waits too.** Two players in one system each start a battle at about the same time: when each comes back, the catch-up line ends "waited with us (everyone there was fighting)". If one of them stays on the map instead, the other's line doesn't say it.
+## Missions, crises and production kept over a rejoin (0.2.8_1)
 - [ ] **A beaten colony crisis stays beaten.** A friend beats a crisis attack (it shows "over: called off" in the host's log). They leave and rejoin: their log says "our colony crisis outcomes are back: {$defeatedDiktatAttack=true...}", and that faction never attacks again. While the attack is on, the host's log shows "... N% of its strength left (beaten below 33%)"; when another player fights one of its fleets, the owner's log says "our colony crisis: ...". If it isn't beaten, send the owner's and the fighter's logs.
 - [ ] **Custom production on a friend's game.** On a fresh copy, open Intel > Production: the gathering point is one of the friend's own colonies, not the host's (their log: "custom production now delivered to ..."). Order something, let a month end: it arrives in that colony's storage and is charged. Then leave and rejoin before it's built: the order is still in the queue (log: "missions kept: ..., N custom production orders").
 - [ ] A friend with a production contract (a contact's "produce X units of Y" job) leaves and rejoins: it's back in their intel (Missions), with the same monthly pay and months left. Their log has "missions kept: ... 1 production contract".
@@ -129,6 +125,12 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend with a delivery (bar delivery, procurement or smuggling run) leaves and rejoins: it's back in Missions. Opening the destination's market with the goods pays the reward and takes the goods.
 - [ ] A friend with a contact's bounty leaves and rejoins: the target fleet is back where it was, with the same ships. Beating it pays the reward. Log: "kept bounty ...: its target fleet is back".
 - [ ] A friend with a mission in progress opens the Esc menu: a chat line names it and says it won't be kept if they leave.
+
+## Paused time doesn't race ahead (next build, not released)
+- [ ] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual.
+- [ ] **A system waits while everyone in it fights (alone counts).** Alone in a system with a crisis attack or other fleets coming in, fight one fleet: after the battle the log's catch-up line ends "N in or bound for <system> waited with us", and the next fleets are where they were before the battle. With another player in the same system, nothing is held.
+  - Spending a while in a menu or docked (no battle) holds nothing: that catch-up line has no "waited with us".
+- [ ] **A system where everyone is fighting waits too.** Two players in one system each start a battle at about the same time: when each comes back, the catch-up line ends "waited with us (everyone there was fighting)". If one of them stays on the map instead, the other's line doesn't say it.
 
 ## After the session
 - Everyone sends their logs.
