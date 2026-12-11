@@ -1,6 +1,8 @@
 package multisector.sync;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.campaign.LocationAPI;
+import com.fs.starfarer.api.campaign.CampaignFleetAPI;
 import com.fs.starfarer.api.impl.campaign.fleets.RouteManager;
 import multisector.net.Session;
 import multisector.ui.MultiSectorConfig;
@@ -27,7 +29,11 @@ import java.util.Map;
  * <ul>
  * <li>routes whose fleet is real here: the fleet's own AI moves those along its route, and it didn't move;</li>
  * <li>on a friend's game, Nexerelin's war operations: those are the host's, held back here a day at a time
- *     ({@code NexBridge}); counting the jump off their delay would release them.</li>
+ *     ({@code NexBridge}); counting the jump off their delay would release them;</li>
+ * <li>when the jump is our own paused time (a battle, a menu, docked) and we're the only player in our star system:
+ *     every route in that system or on its way into it. The system waits with us, as in single player, so a
+ *     player taking on an attack one fleet at a time doesn't come back from each battle to find the rest
+ *     arrived (or finished) meanwhile. The rest of the sector still catches up.</li>
  * </ul>
  */
 final class RouteCatchUp {
@@ -67,9 +73,14 @@ final class RouteCatchUp {
             boolean friend = Session.get() != null && Session.get().getState() == Session.State.CONNECTED;
             // What has to stay as it is, put back after.
             Map<RouteManager.RouteData, Object[]> kept = new IdentityHashMap<RouteManager.RouteData, Object[]>();
-            int real = 0, held = 0;
+            int real = 0, held = 0, waited = 0;
+            LocationAPI solo = EconomyCatchUp.lastJumpWasPaused() ? soloSystem() : null;
             for (RouteManager.RouteData r : new ArrayList<RouteManager.RouteData>(rm.getRoutes())) {
-                if (r.getActiveFleet() != null) {
+                if (solo != null && r.getActiveFleet() == null && touches(r, solo)) {
+                    RouteManager.RouteSegment cur = r.getCurrent();
+                    kept.put(r, new Object[]{cur, cur == null ? null : cur.getElapsed(), r.getDelay()});
+                    waited++;
+                } else if (r.getActiveFleet() != null) {
                     RouteManager.RouteSegment cur = r.getCurrent();
                     kept.put(r, new Object[]{cur, cur == null ? null : cur.getElapsed(), null});
                     real++;
@@ -85,7 +96,11 @@ final class RouteCatchUp {
             for (Map.Entry<RouteManager.RouteData, Object[]> e : kept.entrySet()) {
                 RouteManager.RouteData r = e.getKey();
                 Object[] v = e.getValue();
-                if (v[2] != null) {
+                if (v[2] != null && v[0] != null) { // waiting with us: where it was, and its delay
+                    r.setCurrent((RouteManager.RouteSegment) v[0]);
+                    ((RouteManager.RouteSegment) v[0]).setElapsed((Float) v[1]);
+                    r.setDelay((Float) v[2]);
+                } else if (v[2] != null) {
                     r.setDelay((Float) v[2]);
                 } else {
                     r.setCurrent((RouteManager.RouteSegment) v[0]);
@@ -96,12 +111,32 @@ final class RouteCatchUp {
             if (days >= 0.5f) {
                 log.info(String.format(java.util.Locale.ROOT,
                         "[MultiSector] the date jumped %.1f days: %d routes moved on by it (%d ended); %d with a fleet out and %d held for the host left as they were",
-                        days, before - real - held, Math.max(0, ended), real, held));
+                        days, before - real - held - waited, Math.max(0, ended), real, held)
+                        + (solo == null ? "" : "; " + waited + " in or bound for " + solo.getName()
+                        + " waited with us (we're the only player there)"));
             }
         } catch (Throwable t) {
             log.warn("[MultiSector] couldn't move the routes on by the skipped days", t);
             advanceRoutes = null; // once is enough
         }
+    }
+
+    /** Our star system, if no other player is in it (their fleets show here as puppets); else null. */
+    private static LocationAPI soloSystem() {
+        CampaignFleetAPI me = Global.getSector().getPlayerFleet();
+        LocationAPI here = me == null ? null : me.getContainingLocation();
+        if (here == null || here.isHyperspace()) return null;
+        for (CampaignFleetAPI f : here.getFleets()) {
+            if (f.getMemoryWithoutUpdate().getBoolean(PuppetManager.PUPPET_FLAG)) return null;
+        }
+        return here;
+    }
+
+    /** Is this route in that system now, or travelling into it, or waiting to leave from it? */
+    private static boolean touches(RouteManager.RouteData r, LocationAPI sys) {
+        RouteManager.RouteSegment cur = r.getCurrent();
+        if (cur == null) return r.getMarket() != null && r.getMarket().getContainingLocation() == sys && r.getDelay() > 0f;
+        return cur.getCurrentContainingLocation() == sys || cur.getContainingLocationTo() == sys;
     }
 
     private static boolean isNexWar(RouteManager.RouteData r) {

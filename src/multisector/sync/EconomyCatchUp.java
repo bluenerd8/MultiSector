@@ -1,6 +1,7 @@
 package multisector.sync;
 
 import com.fs.starfarer.api.Global;
+import com.fs.starfarer.api.impl.campaign.intel.events.HostileActivityEventIntel;
 import com.fs.starfarer.api.campaign.econ.EconomyAPI;
 import com.fs.starfarer.campaign.econ.Economy;
 import com.fs.starfarer.campaign.econ.reach.ReachEconomyStepper;
@@ -29,6 +30,13 @@ import java.lang.invoke.MethodType;
  * to the share of the month the player was active. Following the host's fast-forward on the map counts as active.
  */
 final class EconomyCatchUp {
+
+    /** Was the last date jump our own paused time (battle, menu, docked)? Read by {@link RouteCatchUp} after. */
+    private static boolean lastPaused;
+
+    static boolean lastJumpWasPaused() {
+        return lastPaused;
+    }
 
     private static final Logger log = Global.getLogger(EconomyCatchUp.class);
     /** At most this many ticks in one jump: a month's worth. */
@@ -67,8 +75,10 @@ final class EconomyCatchUp {
      * changes, so ticks still due in this month are this month's.
      */
     static void skipped(float days) {
+        lastPaused = false;
         if (!(days > 0f)) return;
-        if (DockedTime.takePausedTime()) {
+        lastPaused = DockedTime.takePausedTime();
+        if (lastPaused) {
             DockedTime.docked(days);
             if (days >= 0.5f) {
                 log.info(String.format(java.util.Locale.ROOT,
@@ -87,13 +97,32 @@ final class EconomyCatchUp {
             boolean waiting = "WAITING".equals(((Enum<?>) getState.invoke(st)).name());
             int perMonth = (int) Global.getSettings().getFloat("economyIterPerMonth");
             int fired = 0;
-            // While it's working on a tick (a few frames), the elapsed days just wait for the next one.
-            while (waiting && until > 0f && elapsed >= until && left > 1 && fired < MAX_TICKS) {
-                elapsed -= until;
-                left--;
-                setIterLeft.invoke(st, left);
-                endOfStep.invoke(st, perMonth - left - 1);
-                fired++;
+            // Our time was paused: the colony crisis meter waits with us (it gains a share of the month on each
+            // tick). Capped where it is while those ticks run, so it can't climb or set off a stage; it can fall.
+            HostileActivityEventIntel ha = lastPaused ? HostileActivityEventIntel.get() : null;
+            int cap = -1, max = -1;
+            if (ha != null && !ha.isEnded()) {
+                max = ha.getMaxProgress();
+                cap = ha.getProgress();
+                ha.setMaxProgress(Math.max(cap, 1));
+            }
+            try {
+                // While it's working on a tick (a few frames), the elapsed days just wait for the next one.
+                while (waiting && until > 0f && elapsed >= until && left > 1 && fired < MAX_TICKS) {
+                    elapsed -= until;
+                    left--;
+                    setIterLeft.invoke(st, left);
+                    endOfStep.invoke(st, perMonth - left - 1);
+                    fired++;
+                }
+            } finally {
+                if (max >= 0) {
+                    ha.setMaxProgress(max);
+                    if (fired > 0) {
+                        log.info("[MultiSector] colony crisis meter held at " + cap + " for the " + fired
+                                + " tick(s) of paused time (now " + ha.getProgress() + ")");
+                    }
+                }
             }
             setElapsed.invoke(st, elapsed);
             if (fired > 0) {
