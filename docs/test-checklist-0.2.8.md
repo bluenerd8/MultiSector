@@ -12,7 +12,7 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 ## Results 0.2.8 (host log, 10-11 Dec)
 - Ticked below: crisis meter kept over a rejoin, comm directory duplicates gone (host side), ledger lines, first join check, fleets lost at Nexus, Fable's crisis chat lines, route catch-up after host battles.
 - **Not seen yet:** a real join check (nobody left and rejoined with a record to compare), battle orders (nobody joined the host's battles), factions list and fleet names (friends' games only), anything on a friend's game.
-- **Worth knowing:** while the host fought, the shared date ran about 0.22 days a second, twice normal speed. Not friends (they can't fast-forward on this setup): the host's own fast-forward stayed on through its battles. Fixed for the next build.
+- **Worth knowing:** while the host fought, the shared date ran about 0.22 days a second, twice normal speed. Not friends (they can't fast-forward on this setup): the host's own fast-forward stayed on through its battles. That's kept on purpose (the world doesn't slow for the host's battles).
 
 ## Retest (fixed in 0.2.5 to 0.2.7)
 - [ ] In a menu (cargo, refit, Esc, F8), your fleet keeps flying only what you last told it. Plot a course, click somewhere else to steer off it, open a menu: the fleet must **not** turn back onto the course. With the course still being followed, it keeps flying it.
@@ -127,7 +127,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend with a mission in progress opens the Esc menu: a chat line names it and says it won't be kept if they leave.
 
 ## Paused time doesn't race ahead (0.2.8_2)
-- [ ] **Your fast-forward stops when your battle starts.** Fast-forward on the map, get caught by a fleet and fight: the log says "our fast-forward stopped: we're in a battle", and the date moves about 1 day per 10 seconds of battle (0.2.8: 2 days, so a 5-minute battle was 76 days).
+- [ ] **The host's battles don't slow the world (next build).** The host fast-forwards, then fights: friends' world keeps its speed through the battle. (0.2.8_2 stopped the host's fast-forward at the battle's start, which slowed everyone: taken back out.)
 - [ ] **Long battles split their paused days by month.** After a host battle that skips more than a month, the "month's end" lines never say more days paused than the month has (0.2.8 logged "Paused 59 of 31 days" and "88 of 31").
 - [ ] **A guarded place's losses aren't re-announced.** "fleets lost at <place>: ..., told everyone" only after a real fight there, not the same numbers again every half-minute (0.2.8 repeated "Nexus: 2.6 (was 2.1)" three times in two minutes).
 - [ ] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual.

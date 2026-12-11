@@ -41,16 +41,8 @@ public final class JointCombatHook extends BaseEveryFrameCombatPlugin {
         if (engine.isInCampaign() || engine.isInCampaignSim() || JointCombat.isViewing()) {
             Session.get().gameAlive();
             if (Session.get().isActive()) DockedTime.fighting(); // our time is paused while we fight
-            // Our fast-forward ends when our battle starts, as it does in single player. Before (0.2.8), the shared
-            // clock kept our 2x on for the whole battle: no campaign frame runs here to switch it off, so a
-            // five-minute battle moved the world on 76 days.
-            if (Session.get().isActive()) {
-                multisector.net.SharedClock clock = Session.get().getSharedClock();
-                if (clock != null && clock.isFast() && clock.getFastBy() == Session.get().getMyId()) {
-                    clock.setFast(false, 1f, -1, System.nanoTime());
-                    Global.getLogger(JointCombatHook.class).info("[MultiSector] our fast-forward stopped: we're in a battle");
-                }
-            }
+            // Our fast-forward is left as it was when our battle started: the world goes on at the pace the others
+            // were playing at (simultaneous play first). 0.2.8_2 stopped it here, which slowed everyone's world.
         }
         if (!decided) {
             decided = true; // plugins are all set up by the first frame, our view's included
