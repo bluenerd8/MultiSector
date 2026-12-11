@@ -74,7 +74,7 @@ final class RouteCatchUp {
             // What has to stay as it is, put back after.
             Map<RouteManager.RouteData, Object[]> kept = new IdentityHashMap<RouteManager.RouteData, Object[]>();
             int real = 0, held = 0, waited = 0;
-            LocationAPI solo = EconomyCatchUp.lastJumpWasPaused() ? soloSystem() : null;
+            LocationAPI solo = EconomyCatchUp.lastJumpWasPaused() ? heldSystem() : null;
             for (RouteManager.RouteData r : new ArrayList<RouteManager.RouteData>(rm.getRoutes())) {
                 if (solo != null && r.getActiveFleet() == null && touches(r, solo)) {
                     RouteManager.RouteSegment cur = r.getCurrent();
@@ -113,7 +113,7 @@ final class RouteCatchUp {
                         "[MultiSector] the date jumped %.1f days: %d routes moved on by it (%d ended); %d with a fleet out and %d held for the host left as they were",
                         days, before - real - held - waited, Math.max(0, ended), real, held)
                         + (solo == null ? "" : "; " + waited + " in or bound for " + solo.getName()
-                        + " waited with us (we're the only player there)"));
+                        + " waited with us (no other player there out of battle)"));
             }
         } catch (Throwable t) {
             log.warn("[MultiSector] couldn't move the routes on by the skipped days", t);
@@ -122,12 +122,19 @@ final class RouteCatchUp {
     }
 
     /** Our star system, if no other player is in it (their fleets show here as puppets); else null. */
-    private static LocationAPI soloSystem() {
+    /**
+     * The star system we're in, if no other player there is playing on: we're alone, or everyone else
+     * there is fighting too. Its routes then waited with us, as the whole world does in single player.
+     */
+    private static LocationAPI heldSystem() {
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
         LocationAPI here = me == null ? null : me.getContainingLocation();
         if (here == null || here.isHyperspace()) return null;
-        for (CampaignFleetAPI f : here.getFleets()) {
-            if (f.getMemoryWithoutUpdate().getBoolean(PuppetManager.PUPPET_FLAG)) return null;
+        long now = System.nanoTime();
+        for (multisector.net.FleetState.Received r : Session.get().getRemoteFleets().values()) {
+            if (now - r.arrivedNanos > 10_000_000_000L) continue; // gone quiet
+            if (FleetSync.findLocation(r.state.location) != here) continue;
+            if (r.state.activity != multisector.net.FleetState.BATTLE) return null; // someone here plays on
         }
         return here;
     }
