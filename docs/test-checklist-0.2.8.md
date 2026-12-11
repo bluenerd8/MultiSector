@@ -126,7 +126,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend with a contact's bounty leaves and rejoins: the target fleet is back where it was, with the same ships. Beating it pays the reward. Log: "kept bounty ...: its target fleet is back".
 - [ ] A friend with a mission in progress opens the Esc menu: a chat line names it and says it won't be kept if they leave.
 
-## Paused time doesn't race ahead (next build, not released)
+## Paused time doesn't race ahead (0.2.8_2)
 - [ ] **Your fast-forward stops when your battle starts.** Fast-forward on the map, get caught by a fleet and fight: the log says "our fast-forward stopped: we're in a battle", and the date moves about 1 day per 10 seconds of battle (0.2.8: 2 days, so a 5-minute battle was 76 days).
 - [ ] **Long battles split their paused days by month.** After a host battle that skips more than a month, the "month's end" lines never say more days paused than the month has (0.2.8 logged "Paused 59 of 31 days" and "88 of 31").
 - [ ] **A guarded place's losses aren't re-announced.** "fleets lost at <place>: ..., told everyone" only after a real fight there, not the same numbers again every half-minute (0.2.8 repeated "Nexus: 2.6 (was 2.1)" three times in two minutes).
