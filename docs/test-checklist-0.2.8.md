@@ -135,6 +135,9 @@ One player with colonies stays offline; the rest play on with the host. With the
   - Spending a while in a menu or docked (no battle) holds nothing: that catch-up line has no "waited with us".
 - [ ] **A system where everyone is fighting waits too.** Two players in one system each start a battle at about the same time: when each comes back, the catch-up line ends "waited with us (everyone there was fighting)". If one of them stays on the map instead, the other's line doesn't say it.
 
+## Restored character keeps its blueprints (next build, not released)
+- [ ] A friend uses Restore character... in the launcher and joins: within a minute their blueprints and contacts are theirs again (chat: "Your contacts and blueprints in this world are back (from the host)"; their log: "this copy had no record of ours; took the host's"). 12 Dec, 0.2.8_2: Fable's copy had none of theirs, the host refused it ("sent an older progress record (1, kept 57)"), and Fable played on with the host's blueprints. The host's record of theirs was kept safe.
+
 ## After the session
 - Everyone sends their logs.
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.

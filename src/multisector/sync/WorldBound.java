@@ -106,6 +106,8 @@ public final class WorldBound {
     private static String lastSent = "";
     private static String lastSum = "";
     private static boolean acked = true;
+    /** Our record started empty this load (the copy had none of ours): the host's, if it has one, is the real one. */
+    private static boolean startedEmpty;
     private static long nextCheck;
     private static long nextResend;
     /** What we couldn't apply here: {contacts: [...], bp: {ships, weapons, fighters, mods, charMods}, storage: {market: {cargo, ships}}}. */
@@ -177,6 +179,8 @@ public final class WorldBound {
         } else if ("wback".equals(k) && s.getState() == Session.State.CONNECTED && m.from == Session.hostId()) {
             if (j.optBoolean("ok")) {
                 if (j.optLong("seq", -1) == seq && lastSum.equals(j.optString("sum"))) acked = true;
+            } else if (j.has("have") && startedEmpty && takeHosts(s, j)) {
+                // done: the host's record is in, and ours goes out again on the next check
             } else if (j.has("have")) {
                 blocked = true;
                 log.warn("[MultiSector] the host has a newer record of our progress (" + j.optLong("have")
@@ -187,6 +191,33 @@ public final class WorldBound {
                 log.warn("[MultiSector] the host refused our progress record: " + j.optString("why"));
                 acked = true; // resending the same thing won't help; a change sends again
             }
+        }
+    }
+
+    /**
+     * The host has a newer record of ours than this copy, and this copy never had one (a restored character, or a
+     * copy whose own record was missing): bring the host's in, as a fresh copy would have, instead of playing on with
+     * the host's blueprints and contacts. False if it didn't come with one we can read.
+     */
+    private static boolean takeHosts(Session s, JSONObject j) {
+        String text = j.optString("d", "");
+        long have = j.optLong("have", 0);
+        if (text.isEmpty() || !sum(text).equals(j.optString("sum"))) return false;
+        try {
+            JSONObject d = new JSONObject(text);
+            check(d);
+            MissionsKept.beforeApply();
+            String result = apply(d);
+            seq = have;
+            lastSent = ""; // send ours again, now with the host's in it
+            startedEmpty = false;
+            keepLocal();
+            log.info("[MultiSector] this copy had no record of ours; took the host's (" + have + "): " + result);
+            s.notice("Your contacts and blueprints in this world are back (from the host): " + result + ".");
+            return true;
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't take the host's record of our progress", e);
+            return false;
         }
     }
 
@@ -227,7 +258,9 @@ public final class WorldBound {
         long have = had == null ? 0 : had.optLong("seq", 0);
         if (had != null && (n < have || (n == have && !sum.equals(had.optString("sum"))))) {
             log.warn("[MultiSector] " + name + " sent an older progress record (" + n + ", kept " + have + "): kept ours");
-            s.sendSocialTo(m.from, new JSONObject().put("k", "wback").put("seq", n).put("ok", false).put("have", have).toString());
+            // With ours: a friend whose copy had none of theirs (a restored character) takes it in.
+            s.sendSocialTo(m.from, new JSONObject().put("k", "wback").put("seq", n).put("ok", false).put("have", have)
+                    .put("d", had.optString("d", "")).put("sum", had.optString("sum", "")).toString());
             return;
         }
         if (had == null || n > have) {
@@ -334,6 +367,7 @@ public final class WorldBound {
             } catch (Exception e) {
                 log.warn("[MultiSector] couldn't read the finished missions in our record", e);
             }
+            startedEmpty = seq == 0;
             log.info("[MultiSector] continuing this copy's own contacts and blueprints (" + seq + ")");
             return;
         }
@@ -359,6 +393,7 @@ public final class WorldBound {
         MissionsKept.beforeApply();
         String result = apply(d);
         seq = stored;
+        startedEmpty = entry == null;
         keepLocal();
         log.info("[MultiSector] applied our progress record (" + stored + "): " + result);
         if (tookStorage) {
@@ -894,6 +929,7 @@ public final class WorldBound {
     static void forget() {
         ready = false;
         blocked = false;
+        startedEmpty = false;
         myName = null;
         seq = 0;
         lastSent = "";
