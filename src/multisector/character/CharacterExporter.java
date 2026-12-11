@@ -78,6 +78,7 @@ public final class CharacterExporter {
         if (commission != null) root.put(Commission.KEY, commission); // our commission, taken up again in this world
         JSONObject crisis = multisector.sync.Crises.current();
         if (crisis != null) root.put(multisector.sync.Crises.KEY, crisis); // our colony crisis meter, in this world
+        root.put(Doctrine.KEY, Doctrine.current()); // our fleet doctrine and priority picks
 
         // Officers first, so ships can point at them by index.
         List<OfficerDataAPI> officers = fleet.getFleetData().getOfficersCopy();

@@ -141,6 +141,9 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## No tariffs at each other's colonies (0.2.8_3)
 - [ ] A friend trades at the host's colony: no tariff, the same as the host trading at a friend's colony (before, only the friends' colonies were tariff-free, by accident).
 
+## Fleet doctrine kept (next build, not released)
+- [ ] A friend changes their fleet doctrine (composition, quality, aggression, priority ships), plays a minute, leaves and rejoins: it's as they left it (their log: "our fleet doctrine is back"). Before, a friend's doctrine was the host's after every join.
+
 ## After the session
 - Everyone sends their logs.
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.

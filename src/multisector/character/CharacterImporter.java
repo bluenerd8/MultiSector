@@ -99,6 +99,8 @@ final class CharacterImporter {
         data.setSyncNeeded();
         data.syncIfNeeded();
 
+        Doctrine.apply(export.optJSONObject(Doctrine.KEY)); // a file from before 0.2.8_4 has none: left as it is
+
         // Back in the same world: your standing with the factions, and where you were.
         boolean sameWorld = Global.getSector().getSeedString().equals(export.optString("sourceWorld", ""));
         String where = "";
