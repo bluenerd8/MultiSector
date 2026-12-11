@@ -138,6 +138,9 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## Restored character keeps its blueprints (next build, not released)
 - [ ] A friend uses Restore character... in the launcher and joins: within a minute their blueprints and contacts are theirs again (chat: "Your contacts and blueprints in this world are back (from the host)"; their log: "this copy had no record of ours; took the host's"). 12 Dec, 0.2.8_2: Fable's copy had none of theirs, the host refused it ("sent an older progress record (1, kept 57)"), and Fable played on with the host's blueprints. The host's record of theirs was kept safe.
 
+## No tariffs at each other's colonies (next build, not released)
+- [ ] A friend trades at the host's colony: no tariff, the same as the host trading at a friend's colony (before, only the friends' colonies were tariff-free, by accident).
+
 ## After the session
 - Everyone sends their logs.
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.

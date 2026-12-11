@@ -762,6 +762,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
     private static void forgetColony(MarketAPI m) {
         MemoryAPI mem = m.getMemoryWithoutUpdate();
         mem.unset(OWNER);
+        m.getTariff().unmodifyMult(NO_TARIFF); // not a player's colony any more: its own tariffs again
         mem.unset(STORAGE);
         mem.unset(STABILITY);
         mem.unset(STATE);
@@ -1545,6 +1546,8 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         Session.get().notice(j.optString("owner") + " founded a colony: " + j.optString("name") + ".");
     }
 
+    private static final String NO_TARIFF = "multisector_player_colony";
+
     /** As its owner has it: name, size, stability, what's built and how far along, conditions, free port, storage. */
     private static void update(MarketAPI m, JSONObject j) throws Exception {
         String name = j.optString("name", "");
@@ -1553,6 +1556,9 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         if (size != m.getSize() && size > 0) setSize(m, size);
         if (j.has("stability")) m.getMemoryWithoutUpdate().set(STABILITY, (float) j.optDouble("stability"));
         if (j.has("freePort") && m.isFreePort() != j.optBoolean("freePort")) m.setFreePort(j.optBoolean("freePort"));
+        // Another player's colony: no tariffs for us, both ways. A colony founded on another game came in with none, but
+        // the host's own colonies kept their player tariff in a friend's copy, so friends paid at the host's only.
+        m.getTariff().modifyMult(NO_TARIFF, 0f);
         JSONArray conds = j.optJSONArray("conds");
         if (conds != null) {
             // The planet's own conditions (a terraforming mod changes them); not the ones events and buildings bring.
