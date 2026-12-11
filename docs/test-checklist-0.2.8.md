@@ -150,3 +150,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## After the session
 - Everyone sends their logs.
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.
+
+## Crisis news with a "%" (next build, not released)
+
+- [ ] When a friend's crisis attack updates ("100% of its strength left"), the notice shows and the F6 entry opens. No "couldn't apply a world change (crisis): UnknownFormatConversionException" in the host's log.

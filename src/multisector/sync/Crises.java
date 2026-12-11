@@ -410,7 +410,7 @@ public final class Crises {
             com.fs.starfarer.api.campaign.CampaignUIAPI ui = Global.getSector().getCampaignUI();
             if (ui == null) return;
             MessageIntel m = new MessageIntel(name + "'s colony crisis", Social.colorOf(p));
-            m.addLine(BaseIntelPlugin.BULLET + text, com.fs.starfarer.api.util.Misc.getTextColor());
+            m.addLine(BaseIntelPlugin.BULLET + multisector.ui.PlayersIntel.lit(text), com.fs.starfarer.api.util.Misc.getTextColor());
             m.setIcon(ICON);
             ui.addMessage(m);
         } catch (RuntimeException e) {

@@ -36,6 +36,9 @@ import java.util.Set;
  * frame), so a save never needs MultiSector to load.
  */
 public final class PlayersIntel implements EveryFrameScript {
+    /** addPara reads its text as a format: a "%" in crisis news ("100% of its strength") would throw. */
+    public static String lit(String s) { return s == null ? "" : s.replace("%", "%%"); }
+
 
     static final String TAG = "Players";
     private static final Map<Integer, PlayerEntry> players = new HashMap<Integer, PlayerEntry>();
@@ -241,18 +244,18 @@ public final class PlayersIntel implements EveryFrameScript {
         public void createIntelInfo(TooltipMakerAPI info, IntelInfoPlugin.ListInfoMode mode) {
             info.addPara(getName(), Social.colorOf(player), 0f);
             String line = listInfoParam instanceof String ? (String) listInfoParam : Crises.statusOf(player);
-            if (!line.isEmpty()) info.addPara(BULLET + line, Misc.getGrayColor(), 3f);
+            if (!line.isEmpty()) info.addPara(lit(BULLET + line), Misc.getGrayColor(), 3f);
         }
 
         @Override
         public void createSmallDescription(TooltipMakerAPI info, float width, float height) {
             String fac = factionName(name);
-            info.addPara("%s's colonies" + (fac.isEmpty() ? "" : " (" + fac + ")")
+            info.addPara("%s's colonies" + (fac.isEmpty() ? "" : " (" + lit(fac) + ")")
                     + ": their colony crisis meter runs on their own game, and is told to everyone.", 0f,
                     Social.colorOf(player), name);
             String st = Crises.statusOf(player);
-            if (!st.isEmpty()) info.addPara("Now: " + st + ".", 10f);
-            if (!latest.isEmpty()) info.addPara("Latest news: " + latest + ".", 10f);
+            if (!st.isEmpty()) info.addPara(lit("Now: " + st + "."), 10f);
+            if (!latest.isEmpty()) info.addPara(lit("Latest news: " + latest + "."), 10f);
             info.addPara("It fills from their colonies; a minor event at 300 points, a crisis at 600. "
                     + "A crisis fleet goes for their colonies, not yours, but you can help fight it.",
                     Misc.getGrayColor(), 10f);
@@ -328,14 +331,14 @@ public final class PlayersIntel implements EveryFrameScript {
         @Override
         public void createSmallDescription(TooltipMakerAPI info, float width, float height) {
             info.addPara("%s, another player in this world.", 0f, Social.colorOf(player), name);
-            info.addPara("Where: " + where() + ".", 10f);
+            info.addPara(lit("Where: " + where() + "."), 10f);
             String fac = factionName(name);
             if (!fac.isEmpty()) {
                 info.addPara("Their faction: %s (their colonies, stations and patrols; see Factions in the intel screen).",
                         10f, Social.colorOf(player), fac);
             }
             String crisis = Crises.statusOf(player);
-            if (!crisis.isEmpty()) info.addPara("Colony crises: " + crisis + ".", 10f);
+            if (!crisis.isEmpty()) info.addPara(lit("Colony crises: " + crisis + "."), 10f);
             info.addPara("Their mark on the map: a " + PlayersHud.shapeName(player) + " in their colour. "
                     + "F6 lists every player, with a course to them or an escort.", Misc.getGrayColor(), 10f);
         }
