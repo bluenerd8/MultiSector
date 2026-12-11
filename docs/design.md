@@ -10,6 +10,7 @@ Working notes from the design discussion. Target: small friend-group co-op (roug
 - Clients are a presentation + input layer, not a second simulation.
 - Realistic player ceiling: about 4-8 comfortable, maybe 12-16 stretched. The bottleneck is host CPU (Starsector sim + networking + the host also playing), not bandwidth.
 - Shared-battle participation (multiple players in one fight) is the hard, unproven part. Treat it as a stretch goal.
+- **Simultaneous play comes first (decided Dec 2026).** Aim for 4-6 players at once. When playing together and single-player accuracy pull apart, favour everyone playing at the same time: one player's battle, menu or pause never stops or slows the others' world. What a stopped player shouldn't lose (their colonies' growth and building, missions, crisis meter, money for time not played) is held for them instead. Bugs that only look like a trade-off (the host's fast-forward running on through its battles) are fixed outright.
 
 ### Suggested v1 vertical slice
 1. One host, one client, syncing one ship's movement in a test scene.
