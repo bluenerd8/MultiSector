@@ -40,7 +40,7 @@ public final class JointCombatHook extends BaseEveryFrameCombatPlugin {
         // A battle in the campaign (ours, or our view of a friend's): our world is still open.
         if (engine.isInCampaign() || engine.isInCampaignSim() || JointCombat.isViewing()) {
             Session.get().gameAlive();
-            if (Session.get().isActive()) DockedTime.inBattle(); // our time is paused while we fight
+            if (Session.get().isActive()) DockedTime.fighting(); // our time is paused while we fight
         }
         if (!decided) {
             decided = true; // plugins are all set up by the first frame, our view's included

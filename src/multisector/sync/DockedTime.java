@@ -52,9 +52,28 @@ public final class DockedTime implements EconomyTickListener {
     private static long pausedSeen;
     private static boolean pausedDue;
 
+    /** Fought (or watched a battle) since we were last playing on the map; when that ended. */
+    private static boolean fought;
+    private static long foughtEnded;
+
     /** Every campaign frame (paused too). */
     static void frame() {
         if (pausedNow()) inBattle();
+        else if (fought) {
+            fought = false; // back on the map: the battle's catch-up comes now or within a few seconds
+            foughtEnded = System.nanoTime();
+        }
+    }
+
+    /** Every combat frame: our time is paused, and it's a battle (not a menu or docking). */
+    static void fighting() {
+        fought = true;
+        inBattle();
+    }
+
+    /** Is the date's jump right now our battle's time (the battle and its dialogs until we're back on the map)? */
+    static boolean justFought() {
+        return fought || (foughtEnded != 0 && System.nanoTime() - foughtEnded <= KEEP_NANOS);
     }
 
     /** Every battle frame: our campaign stands still while we fight (or watch someone's battle). */

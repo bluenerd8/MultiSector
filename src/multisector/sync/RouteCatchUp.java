@@ -74,7 +74,7 @@ final class RouteCatchUp {
             // What has to stay as it is, put back after.
             Map<RouteManager.RouteData, Object[]> kept = new IdentityHashMap<RouteManager.RouteData, Object[]>();
             int real = 0, held = 0, waited = 0;
-            LocationAPI solo = EconomyCatchUp.lastJumpWasPaused() ? heldSystem() : null;
+            LocationAPI solo = EconomyCatchUp.lastJumpWasPaused() && DockedTime.justFought() ? heldSystem() : null;
             for (RouteManager.RouteData r : new ArrayList<RouteManager.RouteData>(rm.getRoutes())) {
                 if (solo != null && r.getActiveFleet() == null && touches(r, solo)) {
                     RouteManager.RouteSegment cur = r.getCurrent();
@@ -113,7 +113,7 @@ final class RouteCatchUp {
                         "[MultiSector] the date jumped %.1f days: %d routes moved on by it (%d ended); %d with a fleet out and %d held for the host left as they were",
                         days, before - real - held - waited, Math.max(0, ended), real, held)
                         + (solo == null ? "" : "; " + waited + " in or bound for " + solo.getName()
-                        + " waited with us (no other player there out of battle)"));
+                        + " waited with us (everyone there was fighting)"));
             }
         } catch (Throwable t) {
             log.warn("[MultiSector] couldn't move the routes on by the skipped days", t);
@@ -123,8 +123,9 @@ final class RouteCatchUp {
 
     /** Our star system, if no other player is in it (their fleets show here as puppets); else null. */
     /**
-     * The star system we're in, if no other player there is playing on: we're alone, or everyone else
-     * there is fighting too. Its routes then waited with us, as the whole world does in single player.
+     * The star system we're in (we've just fought), if every other player there is fighting too: nobody there
+     * played on, so its routes waited with us, as the whole world does in single player. Being alone there is
+     * the same rule with nobody else to ask. Menus and docking don't hold it: only battles.
      */
     private static LocationAPI heldSystem() {
         CampaignFleetAPI me = Global.getSector().getPlayerFleet();
