@@ -127,7 +127,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend with a mission in progress opens the Esc menu: a chat line names it and says it won't be kept if they leave.
 
 ## Paused time doesn't race ahead (0.2.8_2)
-- [ ] **The host's battles don't slow the world (next build).** The host fast-forwards, then fights: friends' world keeps its speed through the battle. (0.2.8_2 stopped the host's fast-forward at the battle's start, which slowed everyone: taken back out.)
+- [ ] **The host's battles don't slow the world (0.2.8_3).** The host fast-forwards, then fights: friends' world keeps its speed through the battle. (0.2.8_2 stopped the host's fast-forward at the battle's start, which slowed everyone: taken back out.)
 - [ ] **Long battles split their paused days by month.** After a host battle that skips more than a month, the "month's end" lines never say more days paused than the month has (0.2.8 logged "Paused 59 of 31 days" and "88 of 31").
 - [ ] **A guarded place's losses aren't re-announced.** "fleets lost at <place>: ..., told everyone" only after a real fight there, not the same numbers again every half-minute (0.2.8 repeated "Nexus: 2.6 (was 2.1)" three times in two minutes).
 - [ ] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual.
@@ -135,10 +135,10 @@ One player with colonies stays offline; the rest play on with the host. With the
   - Spending a while in a menu or docked (no battle) holds nothing: that catch-up line has no "waited with us".
 - [ ] **A system where everyone is fighting waits too.** Two players in one system each start a battle at about the same time: when each comes back, the catch-up line ends "waited with us (everyone there was fighting)". If one of them stays on the map instead, the other's line doesn't say it.
 
-## Restored character keeps its blueprints (next build, not released)
+## Restored character keeps its blueprints (0.2.8_3)
 - [ ] A friend uses Restore character... in the launcher and joins: within a minute their blueprints and contacts are theirs again (chat: "Your contacts and blueprints in this world are back (from the host)"; their log: "this copy had no record of ours; took the host's"). 12 Dec, 0.2.8_2: Fable's copy had none of theirs, the host refused it ("sent an older progress record (1, kept 57)"), and Fable played on with the host's blueprints. The host's record of theirs was kept safe.
 
-## No tariffs at each other's colonies (next build, not released)
+## No tariffs at each other's colonies (0.2.8_3)
 - [ ] A friend trades at the host's colony: no tariff, the same as the host trading at a friend's colony (before, only the friends' colonies were tariff-free, by accident).
 
 ## After the session
