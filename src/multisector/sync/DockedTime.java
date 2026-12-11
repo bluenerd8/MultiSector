@@ -9,6 +9,7 @@ import com.fs.starfarer.api.impl.campaign.shared.SharedData;
 import com.fs.starfarer.api.impl.campaign.tutorial.TutorialMissionIntel;
 import com.fs.starfarer.api.util.Misc;
 import org.apache.log4j.Logger;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.Arrays;
@@ -109,36 +110,31 @@ public final class DockedTime implements EconomyTickListener {
     // ---------------------------------------------------------------- counting the days
 
     /**
-     * The date is about to jump this many days while our time is paused (before the date changes). Kept as days
-     * paused since the last month's end ({@code days}); what goes past the next month's start is that month's
-     * ({@code next}). No month names: a friend's date is nudged to the host's, sometimes back across a month's
-     * start, and paused days filed under a month's name were then missed at its end (before 0.1.62).
+     * The date is about to jump this many days while our time is paused (before the date changes). Kept as the
+     * stretch of dates it covers ({@code iv}: [from, to] in game time), so each month's end counts only the part of
+     * it inside that month. The game pays the months a long jump skips one at a time, well after the date has moved
+     * on (0.2.8_3 charged a month the player spent flying as "39 of 31 days paused"): counting by dates, not by when
+     * the month's end comes, keeps each month to what really happened in it.
      */
     static void docked(float days) {
         if (!(days > 0f)) return;
         try {
-            CampaignClockAPI c = Global.getSector().getClock();
-            long now = c.getTimestamp();
-            GregorianCalendar end = (GregorianCalendar) c.getCal().clone();
-            end.setTimeInMillis(now);
-            startOfMonth(end);
-            end.add(Calendar.MONTH, 1);
-            float toEnd = Math.max(0f, (end.getTimeInMillis() - now) / DAY_MILLIS);
+            long now = Global.getSector().getClock().getTimestamp();
             JSONObject st = state();
-            float here = Math.min(days, toEnd);
-            st.put("days", st.optDouble("days", 0) + here);
-            if (days > here) st.put("next", st.optDouble("next", 0) + (days - here)); // over the month's end
+            JSONArray iv = st.getJSONArray("iv");
+            iv.put(new JSONArray().put(now).put(now + (long) (days * DAY_MILLIS)));
             save(st);
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't count time paused", e);
         }
     }
 
-    /** {days paused since the last month's end, days into the next month}. */
+    /** {iv: paused stretches not yet paid for, last: where the last month paid ended (0: not known yet)}. */
     private static JSONObject state() throws Exception {
         Object o = Global.getSector().getPersistentData().get(KEY);
         JSONObject old = o instanceof String ? new JSONObject((String) o) : new JSONObject();
-        return new JSONObject().put("days", old.optDouble("days", 0)).put("next", old.optDouble("next", 0));
+        JSONArray iv = old.optJSONArray("iv");
+        return new JSONObject().put("iv", iv == null ? new JSONArray() : iv).put("last", old.optLong("last", 0));
     }
 
     private static void save(JSONObject st) {
@@ -170,21 +166,43 @@ public final class DockedTime implements EconomyTickListener {
         try {
             if (TutorialMissionIntel.isTutorialInProgress()) return; // the game paid nothing either
             CampaignClockAPI c = Global.getSector().getClock();
-            GregorianCalendar last = (GregorianCalendar) c.getCal().clone();
-            last.setTimeInMillis(c.getTimestamp());
-            last.add(Calendar.MONTH, -1);
             JSONObject st = state();
-            float docked = (float) st.optDouble("days", 0);
-            // The days past this month's start are this month's, up to its length; a jump longer than that (a long
-            // battle while others fast-forward) spills on into the months after, one month's end at a time.
-            GregorianCalendar cur = (GregorianCalendar) c.getCal().clone();
-            cur.setTimeInMillis(c.getTimestamp());
-            float next = (float) st.optDouble("next", 0);
-            float mine = Math.min(next, cur.getActualMaximum(Calendar.DAY_OF_MONTH));
-            save(new JSONObject().put("days", mine).put("next", next - mine));
+            // The month just paid: the one after the last we paid, or, the first time, the one before today's.
+            GregorianCalendar from = (GregorianCalendar) c.getCal().clone();
+            long lastEnd = st.optLong("last", 0);
+            long now = c.getTimestamp();
+            // Out of step (a fresh copy's date, the host's date nudged a long way): start again from today's month.
+            if (lastEnd > now + (long) DAY_MILLIS || now - lastEnd > 200L * (long) DAY_MILLIS) lastEnd = 0;
+            if (lastEnd > 0) {
+                from.setTimeInMillis(lastEnd);
+            } else {
+                // Not known yet: the month our oldest unpaid pause began in (the date may already be months past
+                // it, if this month's end comes late after a long jump), or else the one before today's.
+                long oldest = Long.MAX_VALUE;
+                JSONArray pending = st.getJSONArray("iv");
+                for (int i = 0; i < pending.length(); i++) oldest = Math.min(oldest, pending.getJSONArray(i).getLong(0));
+                from.setTimeInMillis(Math.min(oldest, now));
+                startOfMonth(from);
+                if (oldest == Long.MAX_VALUE || oldest >= now) from.add(Calendar.MONTH, -1);
+            }
+            long start = from.getTimeInMillis();
+            float monthDays = from.getActualMaximum(Calendar.DAY_OF_MONTH);
+            from.add(Calendar.MONTH, 1);
+            long end = from.getTimeInMillis();
+            // Paused stretches inside it; what runs past its end waits for the next month's.
+            JSONArray iv = st.getJSONArray("iv");
+            JSONArray rest = new JSONArray();
+            long paused = 0;
+            for (int i = 0; i < iv.length(); i++) {
+                JSONArray r = iv.getJSONArray(i);
+                long a0 = r.getLong(0), b0 = r.getLong(1);
+                paused += Math.max(0L, Math.min(b0, end) - Math.max(a0, start));
+                if (b0 > end) rest.put(new JSONArray().put(Math.max(a0, end)).put(b0));
+            }
+            save(new JSONObject().put("iv", rest).put("last", end));
+            float docked = paused / DAY_MILLIS;
             log.info(String.format(Locale.ROOT, "[MultiSector] month's end: %.1f days paused last month", docked));
             if (docked < 0.05f) return;
-            float monthDays = last.getActualMaximum(Calendar.DAY_OF_MONTH);
             float keep = Math.max(0f, 1f - Math.min(docked, monthDays) / monthDays);
             prorate(keep, docked, monthDays);
         } catch (Exception e) {

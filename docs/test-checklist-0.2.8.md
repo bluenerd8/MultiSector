@@ -144,6 +144,9 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## Fleet doctrine kept (next build, not released)
 - [ ] A friend changes their fleet doctrine (composition, quality, aggression, priority ships), plays a minute, leaves and rejoins: it's as they left it (their log: "our fleet doctrine is back"). Before, a friend's doctrine was the host's after every join.
 
+## Paused days counted by date (next build, not released)
+- [ ] After a long host battle (weeks of world time), each "month's end: N days paused last month" line is at most that month's length, and a month you spent flying afterwards shows only the days really paused. 12 Dec, 0.2.8_3: an 89.6-day battle was counted as 11.7 + 34 + 50 + 39 days, and the month after it (spent flying) paid 0%.
+
 ## After the session
 - Everyone sends their logs.
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.
