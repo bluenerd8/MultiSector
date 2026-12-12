@@ -105,6 +105,18 @@ public final class WorldObjects implements EveryFrameScript {
     /** Changes to the object this player is in a dialog with right now: applied once the dialog closes. */
     private static final List<JSONObject> deferred = new ArrayList<JSONObject>();
 
+    /**
+     * Who owns every comm relay, nav buoy and sensor array, from the host now and then. A friend's world is the host's
+     * save, where the host's own are "player": on the friend's game that reads as the friend's, so the friend's game
+     * took them for its own, and a take-over there came back to the host as the friend's faction's.
+     */
+    private static final long OWNERS_NANOS = 30_000_000_000L;
+    private static long nextOwners;
+    private static int ownersFor = -1;
+    /** Friend: objectives we changed ourselves lately (by id): the host's list may not have them yet. */
+    private static final Map<String, Long> ourChanges = new HashMap<String, Long>();
+    private static final long OUR_CHANGE_NANOS = 60_000_000_000L;
+
     public boolean isDone() {
         return false;
     }
@@ -146,6 +158,14 @@ public final class WorldObjects implements EveryFrameScript {
                     log.warn("[MultiSector] couldn't send the salvaged objects' list", e);
                 }
             }
+        }
+        if (s.getState() == Session.State.HOSTING && s.getPlayers().size() != ownersFor) {
+            ownersFor = s.getPlayers().size(); // someone joined: they get it now
+            nextOwners = now;
+        }
+        if (s.getState() == Session.State.HOSTING && now - nextOwners >= 0) {
+            nextOwners = now + OWNERS_NANOS;
+            sendOwners(s);
         }
         if (now - nextScan < 0) return;
         nextScan = now + SCAN_NANOS;
@@ -216,6 +236,7 @@ public final class WorldObjects implements EveryFrameScript {
             if (old != null && old.equals(st)) continue;
             JSONObject j = describe(e.getValue(), locId, old == null ? "add" : "set");
             if (j == null) continue;
+            if (OBJECTIVE.equals(kind(e.getValue()))) ourChanges.put(id, System.nanoTime());
             s.sendWorldEvent(j.toString());
             log.info("[MultiSector] " + (old == null ? "new " : "changed ") + kind(e.getValue()) + " "
                     + e.getValue().getName() + " (" + id + ") in " + locId);
@@ -238,6 +259,57 @@ public final class WorldObjects implements EveryFrameScript {
                 // never happens with these values
             }
         }
+    }
+
+    /** Every objective in the sector, by id. */
+    private static Map<String, SectorEntityToken> allObjectives() {
+        Map<String, SectorEntityToken> out = new HashMap<String, SectorEntityToken>();
+        for (LocationAPI loc : Global.getSector().getAllLocations()) {
+            for (CustomCampaignEntityAPI c : loc.getCustomEntities()) {
+                if (c.getId() != null && c.getFaction() != null && OBJECTIVE.equals(kind(c))) out.put(c.getId(), c);
+            }
+        }
+        return out;
+    }
+
+    /** Host: every objective's owner, as every game reads it, to everyone. */
+    private static void sendOwners(Session s) {
+        try {
+            JSONObject list = new JSONObject();
+            for (Map.Entry<String, SectorEntityToken> e : allObjectives().entrySet()) {
+                list.put(e.getKey(), ColonySync.sharedFaction(e.getValue().getFaction().getId()));
+            }
+            if (list.length() > 0) s.sendWorldEvent(new JSONObject().put("e", "owners").put("list", list).toString());
+        } catch (Exception e) {
+            log.warn("[MultiSector] couldn't send the objectives' owners", e);
+        }
+    }
+
+    /** Friend: each objective goes to its owner on the host's game (not one we've just changed ourselves). */
+    private static void applyOwners(JSONObject list) {
+        if (list == null) return;
+        long now = System.nanoTime();
+        for (Iterator<Map.Entry<String, Long>> it = ourChanges.entrySet().iterator(); it.hasNext(); ) {
+            if (now - it.next().getValue() > OUR_CHANGE_NANOS) it.remove();
+        }
+        SectorEntityToken talking = NpcSync.dialogTarget();
+        List<String> fixed = new ArrayList<String>();
+        for (Map.Entry<String, SectorEntityToken> en : allObjectives().entrySet()) {
+            String id = en.getKey();
+            SectorEntityToken e = en.getValue();
+            if (!list.has(id) || e == talking || ourChanges.containsKey(id)) continue;
+            String f = ColonySync.localFaction(list.optString(id, ""));
+            if (f == null || f.isEmpty() || Global.getSector().getFaction(f) == null) continue;
+            String was = e.getFaction().getId();
+            if (f.equals(was)) continue;
+            e.setFaction(f);
+            if (known.containsKey(id)) known.put(id, state(e)); // the host's own news: not ours to send back
+            if (fixed.size() < 12) {
+                fixed.add(e.getName() + " in " + (e.getContainingLocation() == null ? "?"
+                        : e.getContainingLocation().getName()) + " (" + was + " -> " + f + ")");
+            }
+        }
+        if (!fixed.isEmpty()) log.info("[MultiSector] objectives put back to their owners on the host's game: " + fixed);
     }
 
     /** The objects of the kinds we share, by id. */
@@ -427,6 +499,10 @@ public final class WorldObjects implements EveryFrameScript {
         }
         if (NexSync.handles(j)) {
             NexSync.apply(j); // the host's Nexerelin: who owns which market, and its news
+            return;
+        }
+        if ("owners".equals(j.optString("e"))) {
+            if (Session.get().getState() == Session.State.CONNECTED) applyOwners(j.optJSONObject("list"));
             return;
         }
         if ("claims".equals(j.optString("e"))) {
@@ -757,5 +833,8 @@ public final class WorldObjects implements EveryFrameScript {
         deferred.clear();
         claims = null;
         nextClaims = 0;
+        nextOwners = 0;
+        ownersFor = -1;
+        ourChanges.clear();
     }
 }

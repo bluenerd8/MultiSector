@@ -167,3 +167,9 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## Friends' colonies not attacked out of nothing (next build, not released)
 
 - [ ] The host fights a battle or sits in a menu for a while, while a friend's colony has a disrupted industry. Afterwards the friend gets no "Your colony ... was attacked on the host's game" message, and the host's log has no "was hit here" lines for it, unless an NPC fleet really attacked it on the host's game.
+
+## The host's relays stay the host's (next build, not released)
+- [ ] A friend flies into the host's system with a comm relay, nav buoy or sensor array the host owns: nothing changes hands on either game.
+- [ ] On the friend's game, the host's relays show in the host's colour (not as the friend's own). The friend's log may say "objectives put back to their owners on the host's game: ..." once after joining.
+- [ ] The friend's own relays (e.g. in their home system) stay theirs on every game.
+- [ ] A relay taken by hand in its dialog still changes hands and stays changed.
