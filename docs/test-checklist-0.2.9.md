@@ -1,6 +1,6 @@
-# MultiSector 0.2.8: test session checklist
+# MultiSector 0.2.9: test session checklist
 
-Everyone on **0.2.7** or newer (hot updates are 0.2.7_1, 0.2.7_2 ...) (check the version in the launcher). After the session, everyone sends their logs the usual way. Note who was host, and roughly when anything odd happened. The log lines below are in `starsector.log`; search for the text in quotes.
+Everyone on **0.2.8_4** or newer (hot updates are 0.2.7_1, 0.2.7_2 ...) (check the version in the launcher). After the session, everyone sends their logs the usual way. Note who was host, and roughly when anything odd happened. The log lines below are in `starsector.log`; search for the text in quotes.
 
 Tick what worked, cross what didn't, and add a line about what you saw. Items confirmed in the first session have been taken off the list.
 
@@ -13,6 +13,13 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 - Ticked below: crisis meter kept over a rejoin, comm directory duplicates gone (host side), ledger lines, first join check, fleets lost at Nexus, Fable's crisis chat lines, route catch-up after host battles.
 - **Not seen yet:** a real join check (nobody left and rejoined with a record to compare), battle orders (nobody joined the host's battles), factions list and fleet names (friends' games only), anything on a friend's game.
 - **Worth knowing:** while the host fought, the shared date ran about 0.22 days a second, twice normal speed. Not friends (they can't fast-forward on this setup): the host's own fast-forward stayed on through its battles. That's kept on purpose (the world doesn't slow for the host's battles).
+
+## Results 0.2.8_4 (12 Dec: host log and both friends' logs)
+- Ticked below: join checks, relays coming back to their owner, bounty notices on friends' games, route catch-up in friends' menus, crisis meter held while paused, fleet doctrine kept, paused days by date, friends' logs reaching the host.
+- **Found and fixed (next build):** friends' colonies "attacked" out of nothing after host battles; the host's relays read as the friend's own on the friend's game (one was taken); crisis news chat line still breaking on "%"; frame rate in friends' menus.
+- **Fired, outcome not seen:** green drove a story quest in Galatia ("our game runs it there"); "missions kept" ran on each join (1 finished-mission record, 3 custom production orders for Fable); a system waited while everyone there fought (19 times, 0 fleets held each time).
+- **Worth watching:** at join check 2 (five minutes in), friends' contacts and blueprints still hadn't reached the host ("nothing new from their game yet for: contacts and blueprints"), 4 times.
+- No "Fatal: null" and no crashes in any log.
 
 ## Retest (fixed in 0.2.5 to 0.2.7)
 - [ ] In a menu (cargo, refit, Esc, F8), your fleet keeps flying only what you last told it. Plot a course, click somewhere else to steer off it, open a menu: the fleet must **not** turn back onto the course. With the course still being followed, it keeps flying it.
@@ -38,7 +45,7 @@ Tick what worked, cross what didn't, and add a line about what you saw. Items co
 ## Join check: the host verifies each friend's progress (0.2.8)
 Only the host's log is needed. The host checks what it already gets from each friend's game (their character file, colony reports, contacts and blueprints), so nothing extra is sent.
 - [x] While a friend plays, the host's log has "ledger <player>: <character>, level N, N credits, ... crisis meter N/600; <colony> size N (N buildings, storage N stacks/N ships, stockpile N kinds, N people)" when something new arrives from their game. **Seen (0.2.8, host log):** lines for green and Fable all session.
-- [ ] A friend leaves and joins again: about a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and at five minutes "join check 2" (crisis meter, faction and their colonies).
+- [x] A friend leaves and joins again: about a minute after their character is in, the host's log has "join check 1 <player>: all as they left it (...)", and at five minutes "join check 2" (crisis meter, faction and their colonies). **Seen (0.2.8_4, 12 Dec):** checks 1 and 2 ran for Fable and green; "all as they left it" 3 times, and real differences named (a building finished, 2 ships fewer, storage stacks).
 - [ ] If anything came back different (character, level, ships, officers and their levels, story points, credits, AI cores, special items, blueprints, contacts, faction standing, where the fleet is, crisis meter, faction name, a colony's size, buildings, queue, storage, stored ships, stockpile, comm directory, admin, AI cores and items in buildings, free port, hazard pay), the host gets a chat line "Join check: <player>'s game isn't as they left it: ...". Write down what it said: each one is a bug to fix.
 - [ ] "nothing new from their game yet for: colonies" (or contacts and blueprints) means their game hadn't reported those yet at that check: note it if it shows at check 2.
 - [x] The very first join on the new build says "nothing kept from before to compare (first time)": that's expected. **Seen (0.2.8, host log):** for green and Fable, at check 1 and check 2.
@@ -52,7 +59,7 @@ Needs a friend with a colony in a system.
 - [ ] The friend builds a comm relay or nav buoy in their colony's system, or already has one.
 - [ ] The host flies into that system and stays a few minutes.
 - [ ] The relay stays the friend's on **both** games (hover it: owner name and colour).
-- [ ] Any relay that was wrongly taken before: after the owner visits the system it's theirs again (log: "ours again").
+- [x] Any relay that was wrongly taken before: after the owner visits the system it's theirs again (log: "ours again"). **Seen (0.2.8_4, 12 Dec):** Fable's log, "ours again" for their Uruk relay and buoys on each join.
 
 ## 3. No armadas in cleared systems (0.2.3)
 Needs a Remnant station system (or another place guarded by fleets around a station).
@@ -76,7 +83,7 @@ Try any you come across; no need to do them all in one session.
 
 - [ ] Joining a battle with the Apex Aizawa (relic dreadnought): are its missiles visible to the joiner now? The joiner's log says "shots made from its projectile" if the fix kicked in, or "can't show ... shots" if it still failed.
 - [ ] Engaging a fleet near a friend's battle: fleets close by are pulled in properly, and nobody else can grab them at the same time.
-- [ ] Person bounties: each friend gets "Bounty claimed by ..." when someone else claims one (friends' logs: "claimed the bounty on"). Also still to see: one claimed by a friend, one timing out, a friend joining late still sees them.
+- [x] Person bounties: each friend gets "Bounty claimed by ..." when someone else claims one (friends' logs: "claimed the bounty on"). Also still to see: one claimed by a friend, one timing out, a friend joining late still sees them. **Seen (0.2.8_4, 12 Dec):** Fable claimed 6; green's log has "Fable claimed the bounty on ...; ended here". Still to see: one claimed by the host.
 - [ ] Crashes: does "Fatal: null" still happen? If it does, send the log (and any `hs_err_pid` file). None on the host so far.
 
 **Characters and saves**
@@ -113,7 +120,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 
 ## Routes keep up after battles and menus (0.2.8)
 - [x] The host fights a battle of a few minutes. Afterwards the host's log has "the date jumped N days: M routes moved on by it". **Seen (0.2.8, host log):** after each of the host's battles; 2:16, 4:46 and 5:27 of fighting moved the world on 29, 66 and 76 days.
-- [ ] A friend spends a while in a market or the refit screen: the same line in their log, with small jumps.
+- [x] A friend spends a while in a market or the refit screen: the same line in their log, with small jumps. **Seen (0.2.8_4, 12 Dec):** green's log, "the date jumped N days: M routes moved on by it".
 - [ ] Nothing odd after a long battle: no burst of fleets appearing around you, no fleet jumping across the map.
 
 ## Missions, crises and production kept over a rejoin (0.2.8_1)
@@ -130,7 +137,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] **The host's battles don't slow the world (0.2.8_3).** The host fast-forwards, then fights: friends' world keeps its speed through the battle. (0.2.8_2 stopped the host's fast-forward at the battle's start, which slowed everyone: taken back out.)
 - [ ] **Long battles split their paused days by month.** After a host battle that skips more than a month, the "month's end" lines never say more days paused than the month has (0.2.8 logged "Paused 59 of 31 days" and "88 of 31").
 - [ ] **A guarded place's losses aren't re-announced.** "fleets lost at <place>: ..., told everyone" only after a real fight there, not the same numbers again every half-minute (0.2.8 repeated "Nexus: 2.6 (was 2.1)" three times in two minutes).
-- [ ] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual.
+- [x] **Paused time holds the crisis meter.** With a colony crisis meter going, stay docked or in a menu for a few days of shared time: the log says "colony crisis meter held at N ..." and Intel shows the same value as before. On the map it climbs as usual. **Seen (0.2.8_4, 12 Dec):** host log, "colony crisis meter held at 260 for the 1 tick(s) of paused time".
 - [ ] **A system waits while everyone in it fights (alone counts).** Alone in a system with a crisis attack or other fleets coming in, fight one fleet: after the battle the log's catch-up line ends "N in or bound for <system> waited with us", and the next fleets are where they were before the battle. With another player in the same system, nothing is held.
   - Spending a while in a menu or docked (no battle) holds nothing: that catch-up line has no "waited with us".
 - [ ] **A system where everyone is fighting waits too.** Two players in one system each start a battle at about the same time: when each comes back, the catch-up line ends "waited with us (everyone there was fighting)". If one of them stays on the map instead, the other's line doesn't say it.
@@ -142,10 +149,10 @@ One player with colonies stays offline; the rest play on with the host. With the
 - [ ] A friend trades at the host's colony: no tariff, the same as the host trading at a friend's colony (before, only the friends' colonies were tariff-free, by accident).
 
 ## Fleet doctrine kept (next build, not released)
-- [ ] A friend changes their fleet doctrine (composition, quality, aggression, priority ships), plays a minute, leaves and rejoins: it's as they left it (their log: "our fleet doctrine is back"). Before, a friend's doctrine was the host's after every join.
+- [x] A friend changes their fleet doctrine (composition, quality, aggression, priority ships), plays a minute, leaves and rejoins: it's as they left it (their log: "our fleet doctrine is back"). Before, a friend's doctrine was the host's after every join. **Seen (0.2.8_4, 12 Dec):** Fable's log, "our fleet doctrine is back (7 priority picks)".
 
 ## Paused days counted by date (next build, not released)
-- [ ] After a long host battle (weeks of world time), each "month's end: N days paused last month" line is at most that month's length, and a month you spent flying afterwards shows only the days really paused. 12 Dec, 0.2.8_3: an 89.6-day battle was counted as 11.7 + 34 + 50 + 39 days, and the month after it (spent flying) paid 0%.
+- [x] After a long host battle (weeks of world time), each "month's end: N days paused last month" line is at most that month's length, and a month you spent flying afterwards shows only the days really paused. 12 Dec, 0.2.8_3: an 89.6-day battle was counted as 11.7 + 34 + 50 + 39 days, and the month after it (spent flying) paid 0%. **Seen (0.2.8_4, 12 Dec):** host log, highest 30.3 days in a month (0.2.8_3 had up to 174 of 31).
 
 ## After the session
 - Everyone sends their logs.
@@ -158,7 +165,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 
 ## Friends' logs reach the host (0.2.8_4)
 
-- [ ] A friend joins: they see "Your MultiSector log lines go to the host" in chat. Within a minute, `D:\Starsector\saves\common\multisector_log_<their name>.data` exists on the host's PC and grows.
+- [x] A friend joins: they see "Your MultiSector log lines go to the host" in chat. Within a minute, `D:\Starsector\saves\common\multisector_log_<their name>.data` exists on the host's PC and grows. **Seen (0.2.8_4, 12 Dec):** Fable's and green's files arrived and grew all session.
 - [ ] A friend's game crashes or they play offline, then rejoin: the host's file has a "==== not sent from an earlier session on this PC" block with the lines from then.
 
 ## Frame rate in menus (next build, not released)
