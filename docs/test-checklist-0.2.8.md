@@ -163,3 +163,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 ## Frame rate in menus (next build, not released)
 
 - [ ] A friend sits in refit (or cargo, intel, docked at a market) while the host plays: the frame rate stays as smooth as on the map. Once every game day or so there may be one tiny hitch, no steady drop.
+
+## Friends' colonies not attacked out of nothing (next build, not released)
+
+- [ ] The host fights a battle or sits in a menu for a while, while a friend's colony has a disrupted industry. Afterwards the friend gets no "Your colony ... was attacked on the host's game" message, and the host's log has no "was hit here" lines for it, unless an NPC fleet really attacked it on the host's game.

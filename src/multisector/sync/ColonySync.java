@@ -155,6 +155,9 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
     private static final List<Object[]> builds = new ArrayList<Object[]>();
 
     /** Something an NPC faction did to another player's colony on the host's game. */
+    /** Host: each friend's colony's disruption days and unrest here as we last left them ("market:industry"). */
+    private static final Map<String, Float> seenHere = new HashMap<String, Float>();
+
     private static final class Hit {
         long seq;
         int size;
@@ -1004,8 +1007,14 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
                 Float pd = pendDisrupt.get(id);
                 float wantD = (float) o.optDouble("disrupted", 0) + (pd == null ? 0f : pd);
                 float cur = ind.getDisruptedDays();
-                if (cur > wantD + HIT_DAYS && live) {
-                    hit.disrupt.put(id, cur - wantD);
+                // A hit is disruption going UP here since we last held it. Not "more than their numbers": days
+                // count down on each game at its own pace (ours stands still in a battle or a menu), so that made
+                // hits out of nothing, each one adding days on their game, over and over.
+                Float prev = seenHere.get(m.getId() + ":" + id);
+                if (live && prev != null && cur > prev + HIT_DAYS) {
+                    hit.disrupt.put(id, cur - prev);
+                } else if (live) {
+                    if (Math.abs(cur - wantD) > HIT_DAYS && ind.canBeDisrupted()) ind.setDisrupted(wantD, false);
                 } else if (cur > wantD + HIT_DAYS && away) {
                     o.put("disrupted", Math.round(cur));
                     rebased = true;
@@ -1021,8 +1030,14 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
             }
             int wantU = st.optInt("unrest", 0) + pendUnrest;
             int curU = RecentUnrest.getPenalty(m);
-            if (curU > wantU && live) {
-                hit.unrest = curU - wantU;
+            Float prevU = seenHere.get(m.getId() + ":unrest");
+            if (live && prevU != null && curU > prevU) {
+                hit.unrest = curU - Math.round(prevU); // it went up here since we last held it: that's a hit
+            } else if (live) {
+                if (curU != wantU) {
+                    RecentUnrest ru = RecentUnrest.get(m, wantU > 0);
+                    if (ru != null) ru.setPenalty(wantU);
+                }
             } else if (curU > wantU && away) {
                 st.put("unrest", curU);
                 rebased = true;
@@ -1031,6 +1046,14 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
                 if (ru != null) ru.setPenalty(wantU);
             }
             if (rebased) m.getMemoryWithoutUpdate().set(STATE, st.toString());
+            if (hosting) {
+                // Where we left it, to see what changes here before the next time.
+                for (int i = 0; inds != null && i < inds.length(); i++) {
+                    Industry ind = m.getIndustry(inds.getJSONObject(i).optString("id"));
+                    if (ind != null) seenHere.put(m.getId() + ":" + ind.getId(), ind.getDisruptedDays());
+                }
+                seenHere.put(m.getId() + ":unrest", (float) RecentUnrest.getPenalty(m));
+            }
         } catch (Exception e) {
             log.warn("[MultiSector] couldn't hold " + m.getName() + " as its owner has it", e);
         }
@@ -1696,6 +1719,7 @@ public final class ColonySync implements EveryFrameScript, PlayerColonizationLis
         deferred.clear();
         copies.clear();
         pending.clear();
+        seenHere.clear();
         applied.clear();
         builds.clear();
         lookSent = null;
