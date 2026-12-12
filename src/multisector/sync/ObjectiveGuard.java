@@ -29,10 +29,13 @@ public final class ObjectiveGuard implements ObjectiveEventListener {
     public void reportObjectiveChangedHands(SectorEntityToken objective, FactionAPI from, FactionAPI to) {
         if (objective == null || from == null || to == null || from == to) return;
         if (!isPlayers(to.getId()) || !isPlayers(from.getId())) return;
-        if (Factions.PLAYER.equals(to.getId()) && byHand(objective)) return; // the player, in its dialog: their call
+        if (Factions.PLAYER.equals(to.getId()) && byHand(objective)) {
+            log.info("[MultiSector] we took over " + objective.getName() + where(objective) + " from " + from.getId() + " by hand");
+            return; // the player, in its dialog: their call
+        }
         objective.setFaction(from.getId());
         if (told.add(objective.getId() == null ? String.valueOf(objective.getName()) : objective.getId())) {
-            log.info("[MultiSector] " + to.getId() + " tried to take over " + objective.getName() + " from "
+            log.info("[MultiSector] " + to.getId() + " tried to take over " + objective.getName() + where(objective) + " from "
                     + from.getId() + ": players don't take each other's objectives, left as it was");
         }
     }
@@ -49,6 +52,10 @@ public final class ObjectiveGuard implements ObjectiveEventListener {
         } catch (RuntimeException e) {
             return true;
         }
+    }
+
+    private static String where(SectorEntityToken o) {
+        return o.getContainingLocation() == null ? "" : " in " + o.getContainingLocation().getName();
     }
 
     private static boolean isPlayers(String factionId) {
