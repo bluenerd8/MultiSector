@@ -152,6 +152,7 @@ One player with colonies stays offline; the rest play on with the host. With the
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.
 
 ## Crisis news with a "%" (0.2.8_4)
+- [ ] (next build) The chat line for that news shows as well, with no "couldn't apply a world change (crisis)" in anyone's log: green's 0.2.8_4 still failed there on "below 33%)".
 
 - [ ] When a friend's crisis attack updates ("100% of its strength left"), the notice shows and the F6 entry opens. No "couldn't apply a world change (crisis): UnknownFormatConversionException" in the host's log.
 
