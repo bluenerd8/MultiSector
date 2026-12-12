@@ -224,7 +224,7 @@ public final class Social implements EveryFrameScript {
             return;
         }
         CampaignUIAPI ui = Global.getSector().getCampaignUI();
-        if (ui != null) ui.addMessage(name + ": " + text, Misc.getTextColor(), name + ":", "", c, c);
+        if (ui != null) ui.addMessage(multisector.ui.PlayersIntel.lit(name + ": " + text), Misc.getTextColor(), name + ":", "", c, c); // read as a format: "%" escaped
     }
 
     /** Each player's colour, the same on every game (battle rings too). */
