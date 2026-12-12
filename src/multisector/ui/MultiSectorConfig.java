@@ -46,6 +46,7 @@ public final class MultiSectorConfig {
     private static final java.util.List<String> hostOnlyEventManagers = new java.util.ArrayList<String>();
     private static boolean sharePersonBounties = true;
     private static boolean keepWorldProgress = true;
+    private static boolean shareLogWithHost = true;
     private static boolean nexerelinFromHost = true;
     private static boolean protectOfflineColonies = true;
     private static boolean shareFactionRelations = true;
@@ -113,6 +114,7 @@ public final class MultiSectorConfig {
             }
             sharePersonBounties = json.optBoolean("sharePersonBounties", true);
             keepWorldProgress = json.optBoolean("keepWorldProgress", true);
+            shareLogWithHost = json.optBoolean("shareLogWithHost", true);
             nexerelinFromHost = json.optBoolean("nexerelinFromHost", true);
             protectOfflineColonies = json.optBoolean("protectOfflineColonies", true);
             shareFactionRelations = json.optBoolean("shareFactionRelations", true);
@@ -272,6 +274,8 @@ public final class MultiSectorConfig {
     public static boolean isSharePersonBounties() { return sharePersonBounties; }
     /** A friend's contacts and learned blueprints in this world are kept in the host's save (WorldBound). */
     public static boolean isKeepWorldProgress() { return keepWorldProgress; }
+    /** Friend: MultiSector's log lines (and any warnings or errors) go to the host, for finding bugs (LogShare). */
+    public static boolean isShareLogWithHost() { return shareLogWithHost; }
     /** Relations between NPC factions (wars, peace, Nexerelin diplomacy) follow the host's world. */
     public static boolean isShareFactionRelations() { return shareFactionRelations; }
     /** Friend: Nexerelin's world decisions (invasions, diplomacy, expeditions...) are the host's while connected. */

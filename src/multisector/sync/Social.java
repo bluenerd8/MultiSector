@@ -116,6 +116,7 @@ public final class Social implements EveryFrameScript {
         pump(s, null);
         WorldBound.frame(s); // a friend's contacts and blueprints, kept in the host's save
         CharacterVault.frame(s); // a friend's whole character, kept in the host's save too
+        LogShare.frame(s); // a friend's log lines, to the host
         synchronized (pings) {
             long now = System.nanoTime();
             for (Iterator<Ping> it = pings.iterator(); it.hasNext(); ) if (now - it.next().until > 0) it.remove();
@@ -155,6 +156,8 @@ public final class Social implements EveryFrameScript {
                     if (engine == null) CharacterVault.received(s, m, j); // a friend's character, for our save
                 } else if ("chrno".equals(k)) {
                     CharacterVault.refused(s, m, j); // someone else is playing the character we picked
+                } else if ("log".equals(k)) {
+                    LogShare.received(s, m, j); // a friend's log lines
                 } else if ("wb".equals(k) || "wback".equals(k)) {
                     if (engine == null) WorldBound.received(s, m, k, j); // world-bound progress, kept by the host
                 }

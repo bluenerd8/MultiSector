@@ -46,6 +46,7 @@ public class MultiSectorModPlugin extends BaseModPlugin {
 
     @Override
     public void onApplicationLoad() throws Exception {
+        multisector.sync.LogShare.install(); // first, so the lines below go to the host too
         Global.getLogger(MultiSectorModPlugin.class).info("[MultiSector] version " + BuildInfo.VERSION
                 + " (built " + BuildInfo.BUILT_AT + ")");
         SandboxProbe.runAll();
