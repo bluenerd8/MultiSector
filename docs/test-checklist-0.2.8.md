@@ -151,11 +151,15 @@ One player with colonies stays offline; the rest play on with the host. With the
 - Everyone sends their logs.
 - Write down anything that felt wrong even if it's not on this list. That's the most useful part.
 
-## Crisis news with a "%" (next build, not released)
+## Crisis news with a "%" (0.2.8_4)
 
 - [ ] When a friend's crisis attack updates ("100% of its strength left"), the notice shows and the F6 entry opens. No "couldn't apply a world change (crisis): UnknownFormatConversionException" in the host's log.
 
-## Friends' logs reach the host (next build, not released)
+## Friends' logs reach the host (0.2.8_4)
 
 - [ ] A friend joins: they see "Your MultiSector log lines go to the host" in chat. Within a minute, `D:\Starsector\saves\common\multisector_log_<their name>.data` exists on the host's PC and grows.
 - [ ] A friend's game crashes or they play offline, then rejoin: the host's file has a "==== not sent from an earlier session on this PC" block with the lines from then.
+
+## Frame rate in menus (next build, not released)
+
+- [ ] A friend sits in refit (or cargo, intel, docked at a market) while the host plays: the frame rate stays as smooth as on the map. Once every game day or so there may be one tiny hitch, no steady drop.

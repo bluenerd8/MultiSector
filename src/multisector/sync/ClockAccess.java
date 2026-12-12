@@ -86,7 +86,10 @@ final class ClockAccess {
         long jumped = gameMillis - before;
         if (jumped <= 0) return;
         EconomyCatchUp.skipped(jumped / 86_400_000f);
-        RouteCatchUp.skipped(jumped / 86_400_000f);
+        // Routes: one pass over every route in the sector, so not every frame (that cost clients their frame
+        // rate in refit and other menus). Saved up and run once a day of it has built up, and when settled.
+        routeDays += jumped / 86_400_000f;
+        if (routeDays >= ROUTE_BATCH_DAYS) payRoutes();
         setClock(c, gameMillis);
         float seconds = jumped / 86_400_000f * c.getSecondsPerDay();
         owed += seconds;
@@ -94,6 +97,18 @@ final class ClockAccess {
         if (here != null) payUp(here);
         Docking.reattach();
         if (owed >= SETTLE_DAYS * c.getSecondsPerDay()) settle(true);
+    }
+
+    /** Route time saved up by follow(), not yet given to the routes. */
+    private static float routeDays;
+    private static final float ROUTE_BATCH_DAYS = 1f;
+
+    /** The routes get the time follow() saved up for them. */
+    private static void payRoutes() {
+        if (routeDays <= 0f) return;
+        float d = routeDays;
+        routeDays = 0f;
+        RouteCatchUp.skipped(d);
     }
 
     /** Wherever we are has had all the orbit time it's owed (called as we arrive somewhere, and each step). */
@@ -107,6 +122,7 @@ final class ClockAccess {
 
     /** Every orbit gets what it's still owed from following in small steps. */
     static void settle(boolean quiet) {
+        payRoutes();
         if (owed <= 0f) return;
         long t0 = System.nanoTime();
         int moved = 0;
@@ -129,6 +145,7 @@ final class ClockAccess {
 
     /** A save is loading: nothing is owed in the new world. */
     static void forget() {
+        routeDays = 0f;
         owed = 0f;
         paid.clear();
     }

@@ -1754,6 +1754,8 @@ The first step of the route plan ([plan-route-occupation.md](plan-route-occupati
 
 **Not tested in a game yet.** To verify: that the game doesn't advance routes in menus itself (then menu time would count twice; the census's route positions before and after a menu will show it).
 
+**Frame rate (after 0.2.8_4):** in a menu or docked, the date follows the shared clock a small step every frame (`ClockAccess.follow`). Each step used to run the route catch-up too, a full pass over every route in the sector, so friends lost frame rate in refit and other menus. Route time is now saved up and given to the routes once a day of it has built up, and whenever the orbits are settled (back on the map, or a bigger date jump).
+
 ## 83. Finished missions, production contracts, deliveries and bounties kept over a rejoin (`MissionsKept`, `KeptContract`), after 0.2.8
 
 Reported: a friend's colony supply contract (the game's commodity production contract: produce an amount of one commodity, then paid monthly for 5 years) was gone after they rejoined. A friend's missions live only in their copy; the next copy doesn't have them, and `HostLeftovers` takes every production contract off the economy on a fresh copy (the host's mustn't pay friends).
